@@ -123,7 +123,7 @@ bannergen render \
 
 1. Check the `warnings` array in the JSON output for every preset:
    - `EXCEEDS_SAFE_AREA`
-   - `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE`
+   - `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE` / `OVERLAPS_AVATAR_ALL`
    - `SLOT_OVERLAP` (two foreground text/asset slots colliding)
    - `TEXT_TRUNCATED`
    - `LOW_RES_ASSET`

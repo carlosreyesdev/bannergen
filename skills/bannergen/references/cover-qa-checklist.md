@@ -20,7 +20,7 @@
 | Code | Meaning | Fix |
 |---|---|---|
 | `EXCEEDS_SAFE_AREA` | Rendered slot bounding box extends outside the preset's safe rectangle | Shorten text, lower `data-max-width`, or move element inside `contentBox` |
-| `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE` | Slot intersects a desktop/mobile avatar occlusion zone | Ensure content lives inside `<g data-region="content">` and stays within `contentBox` |
+| `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE` / `OVERLAPS_AVATAR_ALL` | Slot intersects a desktop/mobile/universal avatar occlusion zone | Ensure content lives inside `<g data-region="content">` and stays within `contentBox` |
 | `SLOT_OVERLAP` | Two foreground slots (text or asset) collide with each other | Increase vertical/horizontal spacing between slots, shorten multi-line `headline`, or lower `font-size` / `data-max-width` |
 | `TEXT_TRUNCATED` | Text still overflowed `data-max-lines` at `data-min-size` and was clipped with `…` | Tighten copy (preferred) or raise `data-max-lines` / lower `data-min-size` |
 | `LOW_RES_ASSET` | User photo/image is smaller than 75% of the target slot dimensions | Request a higher-resolution source image or use an SVG vector asset |

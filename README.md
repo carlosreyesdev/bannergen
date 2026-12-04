@@ -8,9 +8,9 @@ Generates consistent profile cover banners across X, LinkedIn, YouTube, Facebook
 
 - **Single pure-Rust binary** with built-in templates, presets, and fallback fonts (`Noto Sans`, `Fira Code`, SIL OFL) embedded directly in the executable.
 - **10 social profile cover presets** with exact dimensions, responsive viewport crops (e.g. YouTube TV / Desktop / Tablet / Mobile), and desktop/mobile avatar occlusion zones.
-- **Parametrizable SVG templates** (`data-brand-*`, `data-slot`, `data-asset-slot`, `data-brand-asset`, `data-if` with `!` negation, `data-region="background|content"`).
-- **Real text shaping & auto-fit** via `cosmic-text` (`rustybuzz` + `swash`) with word wrapping, min/max auto-shrinking, and ellipsis truncation warnings.
-- **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`, `SLOT_OVERLAP`).
+- **Parametrizable SVG templates** (`data-brand-*` including SVG filter colors, `data-slot`, `data-asset-slot`, `data-brand-asset`, `data-if` with `!` negation, `data-region="background|content"`, real frosted-glass `data-backdrop-blur` / `data-backdrop-saturate`, and procedural `data-noise`).
+- **Real text shaping & auto-fit** via `cosmic-text` (`rustybuzz` + `swash`) with word wrapping, min/max auto-shrinking, ellipsis truncation warnings, `display`/`heading`/`body`/`mono` roles, `italic`, `letter-spacing`, and `data-text-transform`.
+- **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`, `OVERLAPS_AVATAR_ALL`, `SLOT_OVERLAP`).
 - **Named Brand Kit themes (`light` / `dark` / custom)** overriding colors and logos per theme (`--theme light` or per-preset in `profile.json`).
 - **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (compact 1600px JPEG grid rasterizing each card directly from vector SVG with warning badges).
 - **Crisp HiDPI rasterization:** `--scale 2` (`@2x` Retina export with PNG `pHYs` DPI metadata), automatic linear-space Mitchell-Netravali supersampling (`--supersample`), Lanczos3 pre-downsampling for large raster assets, pixel-snapped region transforms, and monotonic anti-banding dithering on dark gradients.
@@ -47,6 +47,7 @@ bannergen render \
 ## CLI reference
 
 ```bash
+bannergen init [--dir <path>] [--force] [--json]
 bannergen presets list [--json]
 bannergen presets inspect youtube-channel [--json]
 bannergen templates list [--json]
@@ -55,11 +56,11 @@ bannergen schema <brand|profile|template>
 bannergen brand validate <brand.json|yaml> [--theme <name>] [--json]
 bannergen fonts sync <brand.json|yaml> [--offline] [--json]
 bannergen fonts clear-cache [--json]
-bannergen render --brand <file> [--theme <name>] --template <id|path> --preset <id,...> \
+bannergen render --brand <file> [--theme <name>] [--template <id|path>] --preset <id,...> \
   [--set key=value] [--asset key=path] [--avatar path] [--guides] [--contact-sheet] \
   [--scale <0.25..4>] [--supersample <1..4>] [--no-dither] \
-  [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
-bannergen pack <profile.json|yaml> [--theme <name>] [--presets ...] [--guides] \
+  [--format png,svg,webp,jpg] [--out ./dist] [--name <stem>] [--offline] [--json]
+bannergen pack <profile.json|yaml> [--theme <name>] [--presets ...] [--avatar path] [--guides] \
   [--contact-sheet] [--scale <0.25..4>] [--supersample <1..4>] [--no-dither] \
   [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
 ```
