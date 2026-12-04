@@ -1,4 +1,5 @@
 pub mod inspect;
+pub mod sheet;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,6 +53,8 @@ impl OutputFormat {
 pub struct RenderReport {
     pub preset: String,
     pub template: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     pub width: u32,
     pub height: u32,
     pub guides: bool,
@@ -95,11 +98,28 @@ pub fn render_banner(
     out_dir: &Path,
     file_stem: Option<&str>,
 ) -> Result<RenderReport> {
+    let (report, _) = render_banner_with_preview(
+        brand, template, preset, data, formats, out_dir, file_stem, false,
+    )?;
+    Ok(report)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_banner_with_preview(
+    brand: &LoadedBrand,
+    template: &LoadedTemplate,
+    preset: &Preset,
+    data: &RenderData,
+    formats: &[OutputFormat],
+    out_dir: &Path,
+    file_stem: Option<&str>,
+    capture_png_preview: bool,
+) -> Result<(RenderReport, Option<Vec<u8>>)> {
     fs::create_dir_all(out_dir)
         .with_context(|| format!("Failed to create output directory: {}", out_dir.display()))?;
 
     let compiled = compile_svg(brand, template, preset, data)?;
-    let fontdb = build_usvg_fontdb(&brand.font_files());
+    let fontdb = build_usvg_fontdb(&compiled.resolved_font_files);
     let options = Options {
         fontdb: Arc::new(fontdb),
         ..Options::default()
@@ -111,7 +131,7 @@ pub fn render_banner(
     let mut warnings = compiled.warnings;
     warnings.extend(check_geometry(&tree, preset, &compiled.tracked_slots));
 
-    let needs_raster = formats.iter().any(|f| *f != OutputFormat::Svg);
+    let needs_raster = capture_png_preview || formats.iter().any(|f| *f != OutputFormat::Svg);
     let pixmap = if needs_raster {
         let mut pm = Pixmap::new(preset.width, preset.height)
             .context("Failed to allocate target pixel buffer")?;
@@ -121,11 +141,14 @@ pub fn render_banner(
         None
     };
 
-    let default_stem = if data.guides {
-        format!("{}-guides", preset.id)
-    } else {
-        preset.id.clone()
-    };
+    let mut default_stem = preset.id.clone();
+    if let Some(theme) = &brand.active_theme {
+        default_stem.push('-');
+        default_stem.push_str(theme);
+    }
+    if data.guides {
+        default_stem.push_str("-guides");
+    }
     let stem = file_stem.unwrap_or(&default_stem);
 
     let mut outputs = Vec::with_capacity(formats.len());
@@ -158,13 +181,24 @@ pub fn render_banner(
         outputs.push(out_path);
     }
 
-    Ok(RenderReport {
-        preset: preset.id.clone(),
-        template: template.manifest.id.clone(),
-        width: preset.width,
-        height: preset.height,
-        guides: data.guides,
-        outputs,
-        warnings,
-    })
+    let preview_png = if capture_png_preview {
+        let pm = pixmap.as_ref().expect("raster pixmap allocated");
+        Some(pm.encode_png().context("Failed to encode preview PNG")?)
+    } else {
+        None
+    };
+
+    Ok((
+        RenderReport {
+            preset: preset.id.clone(),
+            template: template.manifest.id.clone(),
+            theme: brand.active_theme.clone(),
+            width: preset.width,
+            height: preset.height,
+            guides: data.guides,
+            outputs,
+            warnings,
+        },
+        preview_png,
+    ))
 }

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,39 @@ pub struct BrandKit {
     #[serde(default)]
     pub assets: BTreeMap<String, PathBuf>,
     #[serde(default)]
+    pub themes: BTreeMap<String, BrandThemeOverride>,
+    #[serde(default)]
     pub guidelines: Option<BrandGuidelines>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrandColorOverrides {
+    #[serde(default)]
+    pub primary: Option<String>,
+    #[serde(default)]
+    pub secondary: Option<String>,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub surface: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub text_muted: Option<String>,
+    #[serde(default)]
+    pub extra: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BrandThemeOverride {
+    #[serde(default)]
+    pub colors: BrandColorOverrides,
+    #[serde(default)]
+    pub assets: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -92,6 +124,7 @@ fn default_heading_font() -> FontSpec {
         family: "Noto Sans".to_string(),
         file: None,
         weight: Some(700),
+        google: false,
     }
 }
 
@@ -100,6 +133,7 @@ fn default_body_font() -> FontSpec {
         family: "Noto Sans".to_string(),
         file: None,
         weight: Some(400),
+        google: false,
     }
 }
 
@@ -108,6 +142,7 @@ fn default_mono_font() -> Option<FontSpec> {
         family: "Fira Code".to_string(),
         file: None,
         weight: Some(400),
+        google: false,
     })
 }
 
@@ -118,6 +153,9 @@ pub struct FontSpec {
     pub file: Option<PathBuf>,
     #[serde(default)]
     pub weight: Option<u16>,
+    /// When true and no local `file` is set, auto-download & cache the TTF from Google Fonts
+    #[serde(default)]
+    pub google: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -140,6 +178,7 @@ pub struct LoadedBrand {
     pub kit: BrandKit,
     pub base_dir: PathBuf,
     pub source_path: PathBuf,
+    pub active_theme: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -178,7 +217,64 @@ impl LoadedBrand {
             kit,
             base_dir,
             source_path: canonical,
+            active_theme: None,
         })
+    }
+
+    pub fn with_theme(&self, theme: Option<&str>) -> Result<Self> {
+        let Some(name) = theme else {
+            return Ok(self.clone());
+        };
+        let Some(override_spec) = self.kit.themes.get(name) else {
+            let available = if self.kit.themes.is_empty() {
+                "none defined".to_string()
+            } else {
+                self.kit
+                    .themes
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            bail!(
+                "Theme '{name}' not found in brand kit '{}' (available: {available})",
+                self.kit.name
+            );
+        };
+
+        let mut merged = self.clone();
+        merged.active_theme = Some(name.to_string());
+
+        let c = &override_spec.colors;
+        if let Some(v) = &c.primary {
+            merged.kit.colors.primary = v.clone();
+        }
+        if let Some(v) = &c.secondary {
+            merged.kit.colors.secondary = v.clone();
+        }
+        if let Some(v) = &c.accent {
+            merged.kit.colors.accent = v.clone();
+        }
+        if let Some(v) = &c.background {
+            merged.kit.colors.background = v.clone();
+        }
+        if let Some(v) = &c.surface {
+            merged.kit.colors.surface = v.clone();
+        }
+        if let Some(v) = &c.text {
+            merged.kit.colors.text = v.clone();
+        }
+        if let Some(v) = &c.text_muted {
+            merged.kit.colors.text_muted = v.clone();
+        }
+        for (k, v) in &c.extra {
+            merged.kit.colors.extra.insert(k.clone(), v.clone());
+        }
+        for (k, v) in &override_spec.assets {
+            merged.kit.assets.insert(k.clone(), v.clone());
+        }
+
+        Ok(merged)
     }
 
     pub fn resolve_path(&self, rel_or_abs: &Path) -> PathBuf {
@@ -198,7 +294,17 @@ impl LoadedBrand {
     }
 
     pub fn resolve_asset(&self, key: &str) -> Option<PathBuf> {
-        self.kit.assets.get(key).map(|p| self.resolve_path(p))
+        self.kit
+            .assets
+            .get(key)
+            .or_else(|| {
+                if key == "logo" {
+                    self.kit.assets.get("logoLight")
+                } else {
+                    None
+                }
+            })
+            .map(|p| self.resolve_path(p))
     }
 
     pub fn font_files(&self) -> Vec<PathBuf> {

@@ -9,9 +9,11 @@ use schemars::schema_for;
 use serde::Serialize;
 
 use bannergen::brand::{BrandKit, LoadedBrand};
+use bannergen::fonts::{clear_font_cache, sync_brand_fonts};
 use bannergen::presets::{all_presets, get_preset};
 use bannergen::profile::{LoadedProfile, ProfileConfig};
-use bannergen::render::{OutputFormat, RenderReport, render_banner};
+use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet};
+use bannergen::render::{OutputFormat, RenderReport, render_banner_with_preview};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{TemplateManifest, list_templates, load_template};
 
@@ -25,6 +27,10 @@ struct Cli {
     /// Emit machine-readable JSON output
     #[arg(long, global = true)]
     json: bool,
+
+    /// Disable network access (e.g. skip Google Fonts downloads; uses cached/embedded fonts only)
+    #[arg(long, global = true)]
+    offline: bool,
 
     #[command(subcommand)]
     command: Commands,
@@ -54,6 +60,12 @@ enum Commands {
         action: BrandAction,
     },
 
+    /// Font cache & Google Fonts sync utilities
+    Fonts {
+        #[command(subcommand)]
+        action: FontsAction,
+    },
+
     /// Social cover platform presets and safe-zone specs
     Presets {
         #[command(subcommand)]
@@ -71,6 +83,10 @@ enum Commands {
         /// Path to brand.json or brand.yaml
         #[arg(long)]
         brand: PathBuf,
+
+        /// Named theme variant declared under brand.themes (e.g. light, dark)
+        #[arg(long)]
+        theme: Option<String>,
 
         /// Template ID (built-in or in ./templates/) or path to template directory/.svg
         #[arg(long, default_value = "personal-brand")]
@@ -96,6 +112,10 @@ enum Commands {
         #[arg(long)]
         guides: bool,
 
+        /// Generate a single PNG contact sheet showing all rendered covers side-by-side
+        #[arg(long)]
+        contact_sheet: bool,
+
         /// Comma-separated output formats: png, svg, webp, jpg
         #[arg(long, value_delimiter = ',', default_value = "png")]
         format: Vec<String>,
@@ -114,6 +134,10 @@ enum Commands {
         /// Path to profile.json or profile.yaml
         profile: PathBuf,
 
+        /// Override named theme variant across the pack (unless overridden per-preset)
+        #[arg(long)]
+        theme: Option<String>,
+
         /// Override presets list (comma-separated)
         #[arg(long, value_delimiter = ',')]
         presets: Option<Vec<String>>,
@@ -125,6 +149,10 @@ enum Commands {
         /// Overlay safe-area boundaries and avatar occlusion zones
         #[arg(long)]
         guides: bool,
+
+        /// Generate a single PNG contact sheet showing all rendered covers
+        #[arg(long)]
+        contact_sheet: bool,
 
         /// Comma-separated output formats: png, svg, webp, jpg
         #[arg(long, value_delimiter = ',', default_value = "png")]
@@ -146,7 +174,20 @@ enum SchemaTarget {
 #[derive(Subcommand, Debug)]
 enum BrandAction {
     /// Validate a brand.json/yaml file (schema, files, and WCAG contrast)
-    Validate { path: PathBuf },
+    Validate {
+        path: PathBuf,
+        /// Optional named theme variant to validate
+        #[arg(long)]
+        theme: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum FontsAction {
+    /// Pre-download and cache Google Fonts declared in a brand.json/yaml
+    Sync { brand: PathBuf },
+    /// Remove all cached downloaded fonts
+    ClearCache,
 }
 
 #[derive(Subcommand, Debug)]
@@ -200,6 +241,13 @@ struct InitReport {
     skipped: Vec<PathBuf>,
 }
 
+#[derive(Serialize)]
+struct BatchRenderOutput<'a> {
+    renders: &'a [RenderReport],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contact_sheet: Option<&'a PathBuf>,
+}
+
 fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
     fs::create_dir_all(dir)?;
     fs::create_dir_all(dir.join("assets"))?;
@@ -225,6 +273,19 @@ fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
             "mono": { "family": "Fira Code", "weight": 400 }
         },
         "assets": {},
+        "themes": {
+            "light": {
+                "colors": {
+                    "primary": "#E2E8F0",
+                    "secondary": "#CBD5E1",
+                    "accent": "#0284C7",
+                    "background": "#F8FAFC",
+                    "surface": "#E2E8F0",
+                    "text": "#0F172A",
+                    "textMuted": "#475569"
+                }
+            }
+        },
         "guidelines": {
             "minContrastRatio": 4.5,
             "tone": "Clear, concise, modern",
@@ -280,15 +341,27 @@ fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
         for p in &skipped {
             println!("  skipped (exists): {}", p.display());
         }
-        println!("\nNext step:\n  bannergen pack ./profile.json --guides --out ./dist");
+        println!("\nNext step:\n  bannergen pack ./profile.json --guides --contact-sheet --out ./dist");
     }
 
     Ok(())
 }
 
-fn print_render_reports(reports: &[RenderReport], json: bool) -> Result<()> {
+fn print_render_reports(
+    reports: &[RenderReport],
+    contact_sheet: Option<&PathBuf>,
+    json: bool,
+) -> Result<()> {
     if json {
-        if reports.len() == 1 {
+        if contact_sheet.is_some() {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&BatchRenderOutput {
+                    renders: reports,
+                    contact_sheet,
+                })?
+            );
+        } else if reports.len() == 1 {
             println!("{}", serde_json::to_string_pretty(&reports[0])?);
         } else {
             println!("{}", serde_json::to_string_pretty(reports)?);
@@ -303,13 +376,21 @@ fn print_render_reports(reports: &[RenderReport], json: bool) -> Result<()> {
             .map(|p| p.display().to_string())
             .collect::<Vec<_>>()
             .join(", ");
+        let theme_suffix = r
+            .theme
+            .as_ref()
+            .map(|t| format!(" theme:{t}"))
+            .unwrap_or_default();
         println!(
-            "✓ {:<18} {}x{}  [{}] -> {}",
-            r.preset, r.width, r.height, r.template, outputs
+            "✓ {:<18} {}x{}  [{}{}] -> {}",
+            r.preset, r.width, r.height, r.template, theme_suffix, outputs
         );
         for w in &r.warnings {
             println!("  ! [{}] {}", w.code, w.message);
         }
+    }
+    if let Some(sheet) = contact_sheet {
+        println!("✓ contact-sheet      -> {}", sheet.display());
     }
     Ok(())
 }
@@ -334,16 +415,22 @@ fn main() -> Result<()> {
         }
 
         Commands::Brand { action } => match action {
-            BrandAction::Validate { path } => {
-                let brand = LoadedBrand::load(&path)?;
+            BrandAction::Validate { path, theme } => {
+                let loaded = LoadedBrand::load(&path)?;
+                let brand = loaded.with_theme(theme.as_deref())?;
                 let report = brand.validate();
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&report)?);
                 } else {
+                    let theme_label = brand
+                        .active_theme
+                        .as_ref()
+                        .map(|t| format!(" (theme: {t})"))
+                        .unwrap_or_default();
                     if report.valid {
-                        println!("✓ Brand kit '{}' is valid", brand.kit.name);
+                        println!("✓ Brand kit '{}'{} is valid", brand.kit.name, theme_label);
                     } else {
-                        println!("✗ Brand kit '{}' has errors:", brand.kit.name);
+                        println!("✗ Brand kit '{}'{} has errors:", brand.kit.name, theme_label);
                         for e in &report.errors {
                             println!("  error: {e}");
                         }
@@ -359,9 +446,56 @@ fn main() -> Result<()> {
                             c.pair, c.ratio, c.min_required
                         );
                     }
+                    if !brand.kit.themes.is_empty() && brand.active_theme.is_none() {
+                        let names = brand
+                            .kit
+                            .themes
+                            .keys()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        println!("\nAvailable themes: {names}");
+                    }
                 }
                 if !report.valid {
                     std::process::exit(1);
+                }
+            }
+        },
+
+        Commands::Fonts { action } => match action {
+            FontsAction::Sync { brand } => {
+                let loaded = LoadedBrand::load(&brand)?;
+                let report = sync_brand_fonts(&loaded, cli.offline);
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!("Font cache: {}", report.cache_dir.display());
+                    for entry in &report.synced {
+                        println!(
+                            "  ✓ {} ({}) [{}] -> {}",
+                            entry.family,
+                            entry.weight,
+                            entry.source,
+                            entry.path.display()
+                        );
+                    }
+                    for w in &report.warnings {
+                        println!("  ! {w}");
+                    }
+                }
+            }
+            FontsAction::ClearCache => {
+                let dir = clear_font_cache()?;
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&serde_json::json!({
+                            "cleared": dir,
+                        }))?
+                    );
+                } else {
+                    println!("✓ Cleared font cache at {}", dir.display());
                 }
             }
         },
@@ -468,17 +602,20 @@ fn main() -> Result<()> {
 
         Commands::Render {
             brand,
+            theme,
             template,
             preset,
             sets,
             assets,
             avatar,
             guides,
+            contact_sheet,
             format,
             out,
             name,
         } => {
-            let loaded_brand = LoadedBrand::load(&brand)?;
+            let base_brand = LoadedBrand::load(&brand)?;
+            let loaded_brand = base_brand.with_theme(theme.as_deref())?;
             let loaded_template = load_template(&template)?;
             let formats = parse_formats(&format)?;
 
@@ -496,6 +633,7 @@ fn main() -> Result<()> {
                 assets: asset_map,
                 guides,
                 avatar,
+                offline: cli.offline,
             };
 
             let presets: Vec<_> = preset
@@ -512,10 +650,10 @@ fn main() -> Result<()> {
                 None
             };
 
-            let reports: Vec<RenderReport> = presets
+            let results: Vec<(RenderReport, Option<Vec<u8>>)> = presets
                 .par_iter()
                 .map(|p| {
-                    render_banner(
+                    render_banner_with_preview(
                         &loaded_brand,
                         &loaded_template,
                         p,
@@ -523,24 +661,52 @@ fn main() -> Result<()> {
                         &formats,
                         &out,
                         single_name,
+                        contact_sheet,
                     )
                 })
                 .collect::<Result<Vec<_>>>()?;
 
-            print_render_reports(&reports, cli.json)?;
+            let mut reports = Vec::with_capacity(results.len());
+            let mut sheet_items = Vec::new();
+            for (report, preview) in results {
+                if let Some(png_bytes) = preview {
+                    sheet_items.push(ContactSheetItem {
+                        report: report.clone(),
+                        png_bytes,
+                    });
+                }
+                reports.push(report);
+            }
+
+            let sheet_path = if contact_sheet && !sheet_items.is_empty() {
+                let sheet_name = if guides {
+                    "contact-sheet-guides.png"
+                } else {
+                    "contact-sheet.png"
+                };
+                let p = out.join(sheet_name);
+                generate_contact_sheet(&loaded_brand.kit.name, &sheet_items, guides, &p)?;
+                Some(p)
+            } else {
+                None
+            };
+
+            print_render_reports(&reports, sheet_path.as_ref(), cli.json)?;
         }
 
         Commands::Pack {
             profile,
+            theme,
             presets,
             avatar,
             guides,
+            contact_sheet,
             format,
             out,
         } => {
             let loaded_profile = LoadedProfile::load(&profile)?;
             let brand_path = loaded_profile.resolve_path(&loaded_profile.config.brand);
-            let loaded_brand = LoadedBrand::load(&brand_path)?;
+            let base_brand = LoadedBrand::load(&brand_path)?;
             let formats = parse_formats(&format)?;
 
             let preset_ids = presets.unwrap_or_else(|| {
@@ -576,7 +742,7 @@ fn main() -> Result<()> {
                 })
                 .collect::<Result<Vec<_>>>()?;
 
-            let reports: Vec<RenderReport> = resolved_presets
+            let results: Vec<(RenderReport, Option<Vec<u8>>)> = resolved_presets
                 .par_iter()
                 .map(|p| {
                     let ov = loaded_profile.config.overrides.get(&p.id);
@@ -584,6 +750,12 @@ fn main() -> Result<()> {
                         .and_then(|o| o.template.as_deref())
                         .unwrap_or(&loaded_profile.config.template);
                     let tpl = load_template(tpl_id)?;
+
+                    let active_theme = theme
+                        .as_deref()
+                        .or_else(|| ov.and_then(|o| o.theme.as_deref()))
+                        .or(loaded_profile.config.theme.as_deref());
+                    let themed_brand = base_brand.with_theme(active_theme)?;
 
                     let mut slots = loaded_profile.config.slots.clone();
                     if let Some(o) = ov {
@@ -609,13 +781,48 @@ fn main() -> Result<()> {
                         assets,
                         guides,
                         avatar: default_avatar.clone(),
+                        offline: cli.offline,
                     };
 
-                    render_banner(&loaded_brand, &tpl, p, &data, &formats, &out, None)
+                    render_banner_with_preview(
+                        &themed_brand,
+                        &tpl,
+                        p,
+                        &data,
+                        &formats,
+                        &out,
+                        None,
+                        contact_sheet,
+                    )
                 })
                 .collect::<Result<Vec<_>>>()?;
 
-            print_render_reports(&reports, cli.json)?;
+            let mut reports = Vec::with_capacity(results.len());
+            let mut sheet_items = Vec::new();
+            for (report, preview) in results {
+                if let Some(png_bytes) = preview {
+                    sheet_items.push(ContactSheetItem {
+                        report: report.clone(),
+                        png_bytes,
+                    });
+                }
+                reports.push(report);
+            }
+
+            let sheet_path = if contact_sheet && !sheet_items.is_empty() {
+                let sheet_name = if guides {
+                    "contact-sheet-guides.png"
+                } else {
+                    "contact-sheet.png"
+                };
+                let p = out.join(sheet_name);
+                generate_contact_sheet(&base_brand.kit.name, &sheet_items, guides, &p)?;
+                Some(p)
+            } else {
+                None
+            };
+
+            print_render_reports(&reports, sheet_path.as_ref(), cli.json)?;
         }
     }
 

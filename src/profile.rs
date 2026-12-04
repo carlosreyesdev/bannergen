@@ -12,6 +12,8 @@ pub struct ProfileConfig {
     pub brand: PathBuf,
     pub template: String,
     #[serde(default)]
+    pub theme: Option<String>,
+    #[serde(default)]
     pub avatar: Option<PathBuf>,
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
@@ -28,6 +30,8 @@ pub struct ProfileConfig {
 pub struct PresetOverride {
     #[serde(default)]
     pub template: Option<String>,
+    #[serde(default)]
+    pub theme: Option<String>,
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
     #[serde(default)]

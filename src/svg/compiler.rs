@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use xmltree::{Element, EmitterConfig, XMLNode};
 
 use crate::brand::LoadedBrand;
-use crate::fonts::build_cosmic_font_system;
+use crate::fonts::{build_cosmic_font_system, resolve_brand_fonts};
 use crate::presets::{Preset, Rect};
 use crate::svg::assets::load_asset_as_data_uri;
 use crate::svg::guides::append_guides_overlay;
@@ -29,6 +29,7 @@ pub struct RenderData {
     pub assets: BTreeMap<String, PathBuf>,
     pub guides: bool,
     pub avatar: Option<PathBuf>,
+    pub offline: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +43,7 @@ pub struct CompiledSvg {
     pub svg: String,
     pub warnings: Vec<RenderWarning>,
     pub tracked_slots: Vec<TrackedSlot>,
+    pub resolved_font_files: Vec<PathBuf>,
 }
 
 struct CompileCtx<'a> {
@@ -437,7 +439,17 @@ pub fn compile_svg(
         format!("0 0 {} {}", preset.width, preset.height),
     );
 
-    let font_system = build_cosmic_font_system(&brand.font_files());
+    let (resolved_font_files, font_warnings) = resolve_brand_fonts(brand, data.offline);
+    let font_system = build_cosmic_font_system(&resolved_font_files);
+    let initial_warnings: Vec<RenderWarning> = font_warnings
+        .into_iter()
+        .map(|message| RenderWarning {
+            code: "FONT_RESOLVE_WARNING".into(),
+            slot: None,
+            message,
+        })
+        .collect();
+
     let mut ctx = CompileCtx {
         brand,
         template,
@@ -445,7 +457,7 @@ pub fn compile_svg(
         data,
         slot_defaults: template.slot_defaults(),
         font_system,
-        warnings: Vec::new(),
+        warnings: initial_warnings,
         tracked_slots: Vec::new(),
         generated_defs: Vec::new(),
         clip_counter: 0,
@@ -482,5 +494,6 @@ pub fn compile_svg(
         svg,
         warnings: ctx.warnings,
         tracked_slots: ctx.tracked_slots,
+        resolved_font_files,
     })
 }

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 48" width="180" height="48">
+  <rect x="2" y="8" width="32" height="32" rx="8" fill="#0284C7" />
+  <path d="M 12 24 L 18 18 L 24 24 L 18 30 Z" fill="#F8FAFC" />
+  <text x="44" y="31" font-family="Noto Sans, sans-serif" font-size="22" font-weight="700" fill="#0F172A">NOVA</text>
+  <text x="112" y="31" font-family="Noto Sans, sans-serif" font-size="22" font-weight="400" fill="#0284C7">DEV</text>
+</svg>

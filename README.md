@@ -2,16 +2,18 @@
 
 Safe-zone-aware SVG social profile cover banner generator CLI written in Rust.
 
-Generates consistent profile cover banners across X, LinkedIn, YouTube, Facebook, GitHub, Bluesky, Twitch, and Discord from a single **Brand Kit** (`brand.json`/`brand.yaml`), user assets, and parametrizable SVG templates — with native **safe-area composition**, **avatar-occlusion detection**, and **`--guides` visual QA overlays**.
+Generates consistent profile cover banners across X, LinkedIn, YouTube, Facebook, GitHub, Bluesky, Twitch, and Discord from a single **Brand Kit** (`brand.json`/`brand.yaml`), user assets, and parametrizable SVG templates — with native **safe-area composition**, **avatar-occlusion detection**, **theme variants (`light`/`dark`)**, **Google Fonts caching**, and **`--guides` + `--contact-sheet` visual QA**.
 
-## Features (Phase 1)
+## Features
 
 - **Single pure-Rust binary** with built-in templates, presets, and fallback fonts (`Noto Sans`, `Fira Code`, SIL OFL) embedded directly in the executable.
 - **10 social profile cover presets** with exact dimensions, responsive viewport crops (e.g. YouTube TV / Desktop / Tablet / Mobile), and desktop/mobile avatar occlusion zones.
-- **Parametrizable SVG templates** (`data-brand-*`, `data-slot`, `data-asset-slot`, `data-brand-asset`, `data-if`, `data-region="background|content"`).
+- **Parametrizable SVG templates** (`data-brand-*`, `data-slot`, `data-asset-slot`, `data-brand-asset`, `data-if` with `!` negation, `data-region="background|content"`).
 - **Real text shaping & auto-fit** via `cosmic-text` (`rustybuzz` + `swash`) with word wrapping, min/max auto-shrinking, and ellipsis truncation warnings.
 - **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`).
-- **`--guides` + `--avatar` overlay** for fast visual QA by humans or vision-capable agents.
+- **Named Brand Kit themes (`light` / `dark` / custom)** overriding colors and logos per theme (`--theme light` or per-preset in `profile.json`).
+- **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (single PNG grid summarizing all rendered covers and warnings).
+- **Google Fonts auto-fetch & local cache:** set `"google": true` on any `typography` entry in `brand.json`, pre-sync via `bannergen fonts sync`, or run fully offline with `--offline` / `BANNERGEN_OFFLINE=1`.
 - **Parallel multi-platform rendering** (`bannergen pack`) with `rayon` and `--json` output across all commands.
 
 ## Quick start
@@ -23,14 +25,21 @@ cargo install --path .
 # Initialize starter brand.json & profile.json in current directory
 bannergen init
 
-# Validate your Brand Kit (schema, files, WCAG contrast)
+# Validate your Brand Kit (base or named theme)
 bannergen brand validate ./examples/brand.json
+bannergen brand validate ./examples/brand.json --theme light
 
-# Render a full multi-platform cover pack with QA guides
-bannergen pack ./examples/profile.json --guides --format png,svg --out ./dist
+# Render a full multi-platform cover pack with QA guides + contact sheet
+bannergen pack ./examples/profile.json --guides --contact-sheet --out ./dist
 
-# Render final clean covers
-bannergen pack ./examples/profile.json --format png,webp --out ./dist
+# Render light-theme covers cleanly
+bannergen render \
+  --brand ./examples/brand.json \
+  --theme light \
+  --template personal-brand \
+  --preset x-header,github-profile \
+  --contact-sheet \
+  --out ./dist
 ```
 
 ## CLI reference
@@ -41,11 +50,14 @@ bannergen presets inspect youtube-channel [--json]
 bannergen templates list [--json]
 bannergen templates inspect personal-brand [--json]
 bannergen schema <brand|profile|template>
-bannergen brand validate <brand.json|yaml> [--json]
-bannergen render --brand <file> --template <id|path> --preset <id,...> \
-  [--set key=value] [--asset key=path] [--avatar path] [--guides] \
-  [--format png,svg,webp,jpg] [--out ./dist] [--json]
-bannergen pack <profile.json|yaml> [--presets ...] [--guides] [--out ./dist] [--json]
+bannergen brand validate <brand.json|yaml> [--theme <name>] [--json]
+bannergen fonts sync <brand.json|yaml> [--offline] [--json]
+bannergen fonts clear-cache [--json]
+bannergen render --brand <file> [--theme <name>] --template <id|path> --preset <id,...> \
+  [--set key=value] [--asset key=path] [--avatar path] [--guides] [--contact-sheet] \
+  [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
+bannergen pack <profile.json|yaml> [--theme <name>] [--presets ...] [--guides] \
+  [--contact-sheet] [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
 ```
 
 ## Path resolution rules

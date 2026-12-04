@@ -16,7 +16,24 @@
   },
   "assets": {
     "logoLight": "./assets/logo-light.svg",
+    "logoDark": "./assets/logo-dark.svg",
     "mark": "./assets/mark.svg"
+  },
+  "themes": {
+    "light": {
+      "colors": {
+        "primary": "#E2E8F0",
+        "secondary": "#CBD5E1",
+        "accent": "#0284C7",
+        "background": "#F8FAFC",
+        "surface": "#E2E8F0",
+        "text": "#0F172A",
+        "textMuted": "#475569"
+      },
+      "assets": {
+        "logoLight": "./assets/logo-dark.svg"
+      }
+    }
   },
   "guidelines": {
     "minContrastRatio": 4.5,

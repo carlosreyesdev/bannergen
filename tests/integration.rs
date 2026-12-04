@@ -3,7 +3,8 @@ use std::path::Path;
 
 use bannergen::brand::LoadedBrand;
 use bannergen::presets::{all_presets, get_preset};
-use bannergen::render::{OutputFormat, render_banner};
+use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet};
+use bannergen::render::{OutputFormat, render_banner, render_banner_with_preview};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{list_templates, load_template};
 use tempfile::tempdir;
@@ -39,9 +40,7 @@ fn all_builtin_templates_render_png_svg_webp_jpg_cleanly() {
     for tpl in list_templates().unwrap() {
         let data = RenderData {
             slots: BTreeMap::from([("headline".into(), "Deterministic banners".into())]),
-            assets: BTreeMap::new(),
-            guides: false,
-            avatar: None,
+            ..RenderData::default()
         };
         let report = render_banner(
             &brand,
@@ -83,9 +82,7 @@ fn long_text_emits_truncation_warning() {
     let very_long = "Building deterministic open source developer tools and workflows for autonomous coding agents across every social platform imaginable right now".to_string();
     let data = RenderData {
         slots: BTreeMap::from([("headline".into(), very_long)]),
-        assets: BTreeMap::new(),
-        guides: false,
-        avatar: None,
+        ..RenderData::default()
     };
 
     let report = render_banner(
@@ -178,4 +175,113 @@ fn guides_overlay_is_embedded_when_requested() {
     let svg = std::fs::read_to_string(&report.outputs[0]).unwrap();
     assert!(svg.contains("bannergen-guides"));
     assert!(svg.contains("SAFE AREA"));
+}
+
+#[test]
+fn brand_theme_overrides_colors_and_assets() {
+    let base = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let light = base.with_theme(Some("light")).unwrap();
+
+    assert_eq!(light.active_theme.as_deref(), Some("light"));
+    assert_eq!(light.kit.colors.background, "#F8FAFC");
+    assert_eq!(light.kit.colors.text, "#0F172A");
+    assert!(
+        light
+            .resolve_asset("logoLight")
+            .unwrap()
+            .ends_with("logo-dark.svg")
+    );
+
+    let report = light.validate();
+    assert!(report.valid, "light theme errors: {:?}", report.errors);
+    assert!(base.with_theme(Some("nonexistent")).is_err());
+}
+
+#[test]
+fn contact_sheet_renders_valid_png() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let tpl = load_template("personal-brand").unwrap();
+    let dir = tempdir().unwrap();
+
+    let mut items = Vec::new();
+    for id in ["x-header", "github-profile"] {
+        let preset = get_preset(id).unwrap();
+        let (report, png) = render_banner_with_preview(
+            &brand,
+            &tpl,
+            &preset,
+            &RenderData {
+                offline: true,
+                ..RenderData::default()
+            },
+            &[OutputFormat::Png],
+            dir.path(),
+            None,
+            true,
+        )
+        .unwrap();
+        items.push(ContactSheetItem {
+            report,
+            png_bytes: png.unwrap(),
+        });
+    }
+
+    let sheet_path = dir.path().join("contact-sheet.png");
+    generate_contact_sheet(&brand.kit.name, &items, false, &sheet_path).unwrap();
+    let (w, h) = image::image_dimensions(&sheet_path).unwrap();
+    assert_eq!(w, 1600);
+    assert!(h > 600);
+}
+
+#[test]
+fn offline_google_font_degrades_gracefully_with_warning() {
+    let dir = tempdir().unwrap();
+    let brand_path = dir.path().join("brand.json");
+    std::fs::write(
+        &brand_path,
+        r##"{
+          "name": "Offline Test",
+          "colors": {
+            "primary": "#0F172A",
+            "secondary": "#1E293B",
+            "accent": "#38BDF8",
+            "background": "#020617",
+            "surface": "#0F172A",
+            "text": "#F8FAFC",
+            "textMuted": "#94A3B8"
+          },
+          "typography": {
+            "heading": { "family": "Uncached Fantasy Font XYZ", "weight": 700, "google": true },
+            "body": { "family": "Noto Sans", "weight": 400 }
+          }
+        }"##,
+    )
+    .unwrap();
+
+    let brand = LoadedBrand::load(&brand_path).unwrap();
+    let tpl = load_template("minimal-editorial").unwrap();
+    let preset = get_preset("github-profile").unwrap();
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &RenderData {
+            offline: true,
+            ..RenderData::default()
+        },
+        &[OutputFormat::Svg],
+        dir.path(),
+        Some("offline-test"),
+    )
+    .unwrap();
+
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.code == "FONT_RESOLVE_WARNING"),
+        "expected FONT_RESOLVE_WARNING, got: {:?}",
+        report.warnings
+    );
 }
