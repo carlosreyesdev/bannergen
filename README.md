@@ -12,7 +12,8 @@ Generates consistent profile cover banners across X, LinkedIn, YouTube, Facebook
 - **Real text shaping & auto-fit** via `cosmic-text` (`rustybuzz` + `swash`) with word wrapping, min/max auto-shrinking, and ellipsis truncation warnings.
 - **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`).
 - **Named Brand Kit themes (`light` / `dark` / custom)** overriding colors and logos per theme (`--theme light` or per-preset in `profile.json`).
-- **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (single PNG grid summarizing all rendered covers and warnings).
+- **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (single PNG grid rasterizing each card directly from vector SVG with warning badges).
+- **Crisp HiDPI rasterization:** `--scale 2` (`@2x` Retina export with PNG `pHYs` DPI metadata), automatic linear-space Mitchell-Netravali supersampling (`--supersample`), Lanczos3 pre-downsampling for large raster assets, pixel-snapped region transforms, and monotonic anti-banding dithering on dark gradients.
 - **Google Fonts auto-fetch & local cache:** set `"google": true` on any `typography` entry in `brand.json`, pre-sync via `bannergen fonts sync`, or run fully offline with `--offline` / `BANNERGEN_OFFLINE=1`.
 - **Parallel multi-platform rendering** (`bannergen pack`) with `rayon` and `--json` output across all commands.
 
@@ -32,12 +33,13 @@ bannergen brand validate ./examples/brand.json --theme light
 # Render a full multi-platform cover pack with QA guides + contact sheet
 bannergen pack ./examples/profile.json --guides --contact-sheet --out ./dist
 
-# Render light-theme covers cleanly
+# Render light-theme covers cleanly at @2x HiDPI
 bannergen render \
   --brand ./examples/brand.json \
   --theme light \
   --template personal-brand \
   --preset x-header,github-profile \
+  --scale 2 \
   --contact-sheet \
   --out ./dist
 ```
@@ -55,9 +57,11 @@ bannergen fonts sync <brand.json|yaml> [--offline] [--json]
 bannergen fonts clear-cache [--json]
 bannergen render --brand <file> [--theme <name>] --template <id|path> --preset <id,...> \
   [--set key=value] [--asset key=path] [--avatar path] [--guides] [--contact-sheet] \
+  [--scale <0.25..4>] [--supersample <1..4>] [--no-dither] \
   [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
 bannergen pack <profile.json|yaml> [--theme <name>] [--presets ...] [--guides] \
-  [--contact-sheet] [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
+  [--contact-sheet] [--scale <0.25..4>] [--supersample <1..4>] [--no-dither] \
+  [--format png,svg,webp,jpg] [--out ./dist] [--offline] [--json]
 ```
 
 ## Path resolution rules

@@ -3,8 +3,10 @@ use std::path::Path;
 
 use bannergen::brand::LoadedBrand;
 use bannergen::presets::{all_presets, get_preset};
-use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet};
-use bannergen::render::{OutputFormat, render_banner, render_banner_with_preview};
+use bannergen::render::sheet::{generate_contact_sheet, generate_contact_sheet_with_options};
+use bannergen::render::{
+    OutputFormat, RenderOptions, render_banner, render_banner_with_options,
+};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{list_templates, load_template};
 use tempfile::tempdir;
@@ -214,7 +216,7 @@ fn contact_sheet_renders_valid_png() {
     let mut items = Vec::new();
     for id in ["x-header", "github-profile"] {
         let preset = get_preset(id).unwrap();
-        let (report, png) = render_banner_with_preview(
+        let (_report, item) = render_banner_with_options(
             &brand,
             &tpl,
             &preset,
@@ -225,13 +227,16 @@ fn contact_sheet_renders_valid_png() {
             &[OutputFormat::Png],
             dir.path(),
             None,
+            RenderOptions::default(),
             true,
         )
         .unwrap();
-        items.push(ContactSheetItem {
-            report,
-            png_bytes: png.unwrap(),
-        });
+        let item = item.unwrap();
+        assert!(
+            item.compiled_svg.is_some(),
+            "contact sheet item should carry vector SVG for direct sharp rendering"
+        );
+        items.push(item);
     }
 
     let sheet_path = dir.path().join("contact-sheet.png");
@@ -239,6 +244,24 @@ fn contact_sheet_renders_valid_png() {
     let (w, h) = image::image_dimensions(&sheet_path).unwrap();
     assert_eq!(w, 1600);
     assert!(h > 600);
+
+    // Also verify @2x HiDPI contact sheet rendering
+    let sheet_2x_path = dir.path().join("contact-sheet-2x.png");
+    generate_contact_sheet_with_options(
+        &brand.kit.name,
+        &items,
+        false,
+        &sheet_2x_path,
+        RenderOptions {
+            scale: 2.0,
+            supersample: Some(1),
+            dither: true,
+        },
+    )
+    .unwrap();
+    let (w2, h2) = image::image_dimensions(&sheet_2x_path).unwrap();
+    assert_eq!(w2, 3200);
+    assert_eq!(h2, h * 2);
 }
 
 #[test]
@@ -600,5 +623,106 @@ fn noise_overlay_produces_grain_on_flat_background_and_standalone_shapes() {
         distinct_reds.len() > 8,
         "expected procedural grain variance across flat background, got {} distinct values",
         distinct_reds.len()
+    );
+}
+
+#[test]
+fn hidpi_scale_2x_outputs_double_dimensions_with_192_dpi_phys_chunk() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let tpl = load_template("personal-brand").unwrap();
+    let preset = get_preset("discord-profile").unwrap(); // 600x240 -> 1200x480 at @2x
+    let dir = tempdir().unwrap();
+
+    let opts = RenderOptions {
+        scale: 2.0,
+        supersample: None,
+        dither: true,
+    };
+
+    let (report, _) = render_banner_with_options(
+        &brand,
+        &tpl,
+        &preset,
+        &RenderData {
+            offline: true,
+            ..RenderData::default()
+        },
+        &[OutputFormat::Png, OutputFormat::Jpg],
+        dir.path(),
+        Some("discord-2x"),
+        opts,
+        false,
+    )
+    .unwrap();
+
+    assert_eq!(report.width, 1200);
+    assert_eq!(report.height, 480);
+    assert!((report.scale - 2.0).abs() < 1e-5);
+
+    let png_path = dir.path().join("discord-2x.png");
+    let (w, h) = image::image_dimensions(&png_path).unwrap();
+    assert_eq!((w, h), (1200, 480));
+
+    // Verify 192 DPI (7559 px/m) pHYs metadata chunk
+    let bytes = std::fs::read(&png_path).unwrap();
+    assert_eq!(&bytes[37..41], b"pHYs");
+    let ppm = u32::from_be_bytes(bytes[41..45].try_into().unwrap());
+    assert_eq!(ppm, 7559);
+}
+
+#[test]
+fn large_raster_asset_is_pre_downsampled_without_false_low_res_warning() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let tpl = load_template("personal-brand").unwrap();
+    let preset = get_preset("discord-profile").unwrap();
+    let dir = tempdir().unwrap();
+
+    // Create a large 2400x2400 raster photo for the 248x248 photo slot
+    let photo_path = dir.path().join("huge-photo.png");
+    let mut img = image::RgbaImage::new(2400, 2400);
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let v = (((x / 32) + (y / 32)) % 2 * 180 + 40) as u8;
+        *px = image::Rgba([v, 120, 220, 255]);
+    }
+    img.save(&photo_path).unwrap();
+
+    let data = RenderData {
+        assets: BTreeMap::from([("photo".into(), photo_path)]),
+        offline: true,
+        ..RenderData::default()
+    };
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &data,
+        &[OutputFormat::Svg, OutputFormat::Png],
+        dir.path(),
+        Some("photo-downsampled"),
+    )
+    .unwrap();
+
+    assert!(
+        !report.warnings.iter().any(|w| w.code == "LOW_RES_ASSET"),
+        "2400x2400 photo must not trigger LOW_RES_ASSET: {:?}",
+        report.warnings
+    );
+
+    // Extract embedded base64 PNG from compiled SVG and confirm it was pre-downsampled below 2400px
+    let compiled_svg = std::fs::read_to_string(dir.path().join("photo-downsampled.svg")).unwrap();
+    let marker = "data:image/png;base64,";
+    let start = compiled_svg.find(marker).expect("embedded PNG data URI") + marker.len();
+    let end = compiled_svg[start..].find('"').unwrap() + start;
+    use base64::Engine;
+    let decoded_png = base64::engine::general_purpose::STANDARD
+        .decode(&compiled_svg[start..end])
+        .unwrap();
+    let embedded = image::load_from_memory(&decoded_png).unwrap();
+    assert!(
+        embedded.width() < 1000 && embedded.height() < 1000,
+        "expected pre-downsampled asset (<1000px), got {}x{}",
+        embedded.width(),
+        embedded.height()
     );
 }

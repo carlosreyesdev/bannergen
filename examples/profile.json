@@ -1,6 +1,7 @@
 {
   "brand": "./brand.json",
   "template": "personal-brand",
+  "scale": 2,
   "slots": {
     "badge": "RUST · AI AGENTS",
     "headline": "Building deterministic tools for agents",
@@ -15,6 +16,9 @@
     "github-profile"
   ],
   "overrides": {
+    "youtube-channel": {
+      "scale": 1
+    },
     "github-profile": {
       "template": "minimal-editorial",
       "slots": {

@@ -10,7 +10,7 @@ use xmltree::{Element, EmitterConfig, XMLNode};
 use crate::brand::{FontStyle, LoadedBrand};
 use crate::fonts::{build_cosmic_font_system, resolve_brand_fonts};
 use crate::presets::{Preset, Rect};
-use crate::svg::assets::load_asset_as_data_uri;
+use crate::svg::assets::load_asset_as_data_uri_resized;
 use crate::svg::effects::{
     build_noise_filter, clone_shape_geometry, encode_blurred_backdrop_data_uri,
     render_svg_to_pixmap,
@@ -29,13 +29,28 @@ pub struct RenderWarning {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RenderData {
     pub slots: BTreeMap<String, String>,
     pub assets: BTreeMap<String, PathBuf>,
     pub guides: bool,
     pub avatar: Option<PathBuf>,
     pub offline: bool,
+    /// Target output pixel scale multiplier (default: 1.0; e.g. 2.0 for @2x HiDPI).
+    pub scale: f32,
+}
+
+impl Default for RenderData {
+    fn default() -> Self {
+        Self {
+            slots: BTreeMap::new(),
+            assets: BTreeMap::new(),
+            guides: false,
+            avatar: None,
+            offline: false,
+            scale: 1.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -177,8 +192,8 @@ impl<'a> CompileCtx<'a> {
                     let scale = (pw / tpl_w).max(ph / tpl_h);
                     let scaled_w = tpl_w * scale;
                     let scaled_h = tpl_h * scale;
-                    let tx = (pw - scaled_w) * 0.5 - vb[0] * scale;
-                    let ty = (ph - scaled_h) * 0.5 - vb[1] * scale;
+                    let tx = ((pw - scaled_w) * 0.5 - vb[0] * scale).round();
+                    let ty = ((ph - scaled_h) * 0.5 - vb[1] * scale).round();
                     let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
                     prepend_transform(el, &transform);
                     child_transform = RegionTransform { tx, ty, scale };
@@ -191,11 +206,18 @@ impl<'a> CompileCtx<'a> {
                         .content_box
                         .unwrap_or(Rect::new(vb[0], vb[1], tpl_w, tpl_h));
                     let sa = self.preset.safe_area;
-                    let scale = (sa.width / cbox.width).min(sa.height / cbox.height);
+                    let raw_scale = (sa.width / cbox.width).min(sa.height / cbox.height);
+                    // Snap tiny upward micro-scales (1.00..=1.05) cleanly to 1.0 so strokes & text
+                    // stay pixel-crisp while remaining strictly inside safe_area.
+                    let scale = if (1.0..=1.05).contains(&raw_scale) {
+                        1.0
+                    } else {
+                        raw_scale
+                    };
                     let scaled_w = cbox.width * scale;
                     let scaled_h = cbox.height * scale;
-                    let tx = sa.x + (sa.width - scaled_w) * 0.5 - cbox.x * scale;
-                    let ty = sa.y + (sa.height - scaled_h) * 0.5 - cbox.y * scale;
+                    let tx = (sa.x + (sa.width - scaled_w) * 0.5 - cbox.x * scale).round();
+                    let ty = (sa.y + (sa.height - scaled_h) * 0.5 - cbox.y * scale).round();
                     let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
                     prepend_transform(el, &transform);
                     el.attributes
@@ -217,13 +239,25 @@ impl<'a> CompileCtx<'a> {
         if el.name == "image" {
             if let Some(slot_id) = el.attributes.get("data-asset-slot").cloned() {
                 if let Some(path) = self.data.assets.get(&slot_id).cloned() {
-                    self.compile_image_slot(el, &slot_id, &path, child_in_background)?;
+                    self.compile_image_slot(
+                        el,
+                        &slot_id,
+                        &path,
+                        child_in_background,
+                        child_transform.scale,
+                    )?;
                 } else {
                     return Ok((false, None, None));
                 }
             } else if let Some(brand_key) = el.attributes.get("data-brand-asset").cloned() {
                 if let Some(path) = self.brand.resolve_asset(&brand_key) {
-                    self.compile_image_slot(el, &brand_key, &path, child_in_background)?;
+                    self.compile_image_slot(
+                        el,
+                        &brand_key,
+                        &path,
+                        child_in_background,
+                        child_transform.scale,
+                    )?;
                 } else {
                     return Ok((false, None, None));
                 }
@@ -519,10 +553,8 @@ impl<'a> CompileCtx<'a> {
         slot_id: &str,
         path: &Path,
         in_background: bool,
+        region_scale: f32,
     ) -> Result<()> {
-        let embedded = load_asset_as_data_uri(path)
-            .with_context(|| format!("Failed to embed asset for slot '{slot_id}'"))?;
-
         let target_w: f32 = el
             .attributes
             .get("width")
@@ -533,6 +565,27 @@ impl<'a> CompileCtx<'a> {
             .get("height")
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
+
+        let fit = el
+            .attributes
+            .get("data-fit")
+            .map(String::as_str)
+            .unwrap_or("cover");
+
+        // Keep raster assets at >=2x logical resolution (or target output scale when >=2x)
+        // so both SSAA 2x->1x downscaling and Retina SVG viewing stay crisp without tiny-skia aliasing.
+        let asset_scale = self.data.scale.clamp(0.25, 4.0).max(2.0);
+        let target_px = if target_w > 0.0 && target_h > 0.0 {
+            Some((
+                (target_w * region_scale * asset_scale).ceil().max(1.0) as u32,
+                (target_h * region_scale * asset_scale).ceil().max(1.0) as u32,
+            ))
+        } else {
+            None
+        };
+
+        let embedded = load_asset_as_data_uri_resized(path, target_px, fit)
+            .with_context(|| format!("Failed to embed asset for slot '{slot_id}'"))?;
 
         if let Some((iw, ih)) = embedded.intrinsic_size
             && ((iw as f32) < target_w * 0.75 || (ih as f32) < target_h * 0.75)
@@ -546,11 +599,6 @@ impl<'a> CompileCtx<'a> {
             });
         }
 
-        let fit = el
-            .attributes
-            .get("data-fit")
-            .map(String::as_str)
-            .unwrap_or("cover");
         let par = match fit {
             "contain" => "xMidYMid meet",
             "stretch" => "none",
@@ -750,15 +798,25 @@ pub fn compile_svg(
     }
 
     if !ctx.backdrop_requests.is_empty() {
+        let backdrop_scale = data.scale.clamp(0.25, 4.0);
         let mut bg_root = root.clone();
         strip_content_and_placeholders(&mut bg_root);
         let bg_svg = serialize_svg_element(&bg_root)?;
-        let bg_pixmap =
-            render_svg_to_pixmap(&bg_svg, preset.width, preset.height, &resolved_font_files)?;
+        let bg_pixmap = render_svg_to_pixmap(
+            &bg_svg,
+            preset.width,
+            preset.height,
+            backdrop_scale,
+            &resolved_font_files,
+        )?;
 
         let mut backdrop_uris = BTreeMap::new();
         for (key, req) in &ctx.backdrop_requests {
-            let uri = encode_blurred_backdrop_data_uri(&bg_pixmap, req.sigma_px, req.saturate)?;
+            let uri = encode_blurred_backdrop_data_uri(
+                &bg_pixmap,
+                req.sigma_px * backdrop_scale,
+                req.saturate,
+            )?;
             backdrop_uris.insert(key.clone(), uri);
         }
         finalize_backdrop_placeholders(&mut root, &backdrop_uris);
@@ -767,7 +825,7 @@ pub fn compile_svg(
     }
 
     if data.guides {
-        append_guides_overlay(&mut root, preset, data.avatar.as_deref())?;
+        append_guides_overlay(&mut root, preset, data.avatar.as_deref(), data.scale)?;
     }
 
     let svg = serialize_svg_element(&root)?;

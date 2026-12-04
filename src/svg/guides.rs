@@ -4,7 +4,7 @@ use anyhow::Result;
 use xmltree::{Element, XMLNode};
 
 use crate::presets::{OcclusionShape, Preset};
-use crate::svg::assets::load_asset_as_data_uri;
+use crate::svg::assets::load_asset_as_data_uri_resized;
 
 fn make_el(name: &str, attrs: &[(&str, String)]) -> Element {
     let mut el = Element::new(name);
@@ -50,6 +50,7 @@ pub fn append_guides_overlay(
     root: &mut Element,
     preset: &Preset,
     avatar_path: Option<&Path>,
+    scale: f32,
 ) -> Result<()> {
     let mut guides = make_el("g", &[("id", "bannergen-guides".into())]);
 
@@ -124,8 +125,21 @@ pub fn append_guides_overlay(
     )));
 
     // Optional real avatar preview clipped into the first occlusion zone
+    let eff_scale = scale.clamp(0.25, 4.0);
+    let first_avatar_target = preset.avatar_occlusions.first().map(|z| match z.shape {
+        OcclusionShape::Circle(c) => (
+            (c.r * 2.0 * eff_scale).ceil().max(1.0) as u32,
+            (c.r * 2.0 * eff_scale).ceil().max(1.0) as u32,
+        ),
+        OcclusionShape::Rect(r) => (
+            (r.width * eff_scale).ceil().max(1.0) as u32,
+            (r.height * eff_scale).ceil().max(1.0) as u32,
+        ),
+    });
     let avatar_uri = match avatar_path {
-        Some(path) => Some(load_asset_as_data_uri(path)?.data_uri),
+        Some(path) => {
+            Some(load_asset_as_data_uri_resized(path, first_avatar_target, "cover")?.data_uri)
+        }
         None => None,
     };
 

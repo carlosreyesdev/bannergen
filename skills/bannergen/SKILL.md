@@ -79,14 +79,16 @@ Profile covers have limited vertical space and must be scannable in <2 seconds:
 - Keep `subheadline` to 1 short line (≤68 chars).
 - Put handles/domains/CTAs in their dedicated slot (`handle`, `cta`, `meta`).
 - Match the tone and `dos`/`donts` from `brand.json`.
-- For multi-platform packs, write a `profile.json` (inspect schema via `bannergen schema profile`) and use `overrides.<preset>` when a specific platform needs tighter copy, a different template, or a `light` theme.
+- For multi-platform packs, write a `profile.json` (inspect schema via `bannergen schema profile`) and use `overrides.<preset>` when a specific platform needs tighter copy, a different template, a `light` theme, or a per-platform `scale`.
+- **Always set `"scale": 2` at the top level of `profile.json` (and `"overrides": { "youtube-channel": { "scale": 1 } }` when YouTube is included)** so final PNG exports are HiDPI/Retina-crisp without inflating YouTube's already-large 2560×1440 canvas.
 
 ### 4. Render QA Pass (`--guides --contact-sheet`)
 
-Always run a QA pass **first** with `--guides` and `--contact-sheet` (and `--avatar <path>` if the user provided their profile photo):
+Always run a QA pass **first** with `--guides` and `--contact-sheet` (and `--avatar <path>` if the user provided their profile photo). Use `--scale 1` during QA iterations for speed — `contact-sheet-guides.png` renders each card directly from the compiled vector SVG, so previews stay sharp even at 1×:
 
 ```bash
 bannergen pack ./profile.json \
+  --scale 1 \
   --guides \
   --contact-sheet \
   --format png \
@@ -105,6 +107,7 @@ bannergen render \
   --set subheadline="Rust · TypeScript · Open Source" \
   --set handle="@handle · site.dev" \
   --avatar ./assets/avatar.png \
+  --scale 1 \
   --guides \
   --contact-sheet \
   --out ./dist/qa \
@@ -125,32 +128,51 @@ bannergen render \
    - Verify hierarchy, line breaks, visual balance, and contrast.
 3. If anything fails or feels cramped, tighten copy, tweak `overrides`, adjust template geometry, and re-run Step 4 until clean.
 
-### 6. Export Clean Finals
+### 6. Export Clean Finals (HiDPI `@2x` Defaults)
 
-Once QA passes with zero unresolved issues, render clean production assets without `--guides`:
+**Do not skip `--scale` on final exports.** Default CLI `--scale` is `1` (exact preset dimensions) for backwards compatibility, which looks softer on Retina/HiDPI displays and after social-network recompression. For crisp production PNGs:
 
-```bash
-bannergen pack ./profile.json \
-  --contact-sheet \
-  --format png,svg \
-  --out ./dist \
-  --json
-```
+- **Multi-platform `pack`:** Set `"scale": 2` in `profile.json` with `"overrides": { "youtube-channel": { "scale": 1 } }` (YouTube is already 2560×1440), then run without overriding `--scale`:
+  ```bash
+  bannergen pack ./profile.json \
+    --contact-sheet \
+    --format png,svg \
+    --out ./dist \
+    --json
+  ```
+- **Single-platform `render`:** Always pass `--scale 2` for X, LinkedIn, GitHub, Facebook, Bluesky, Twitch, and Discord (use `--scale 1` only for `youtube-channel` or when a strict 1× pixel dimension is required):
+  ```bash
+  bannergen render \
+    --brand ./brand.json \
+    --template personal-brand \
+    --preset x-header \
+    --scale 2 \
+    --format png,svg \
+    --out ./dist \
+    --json
+  ```
+- **Light-mode variant** (especially useful for `github-profile` README `<picture>` dark/light switching):
+  ```bash
+  bannergen render \
+    --brand ./brand.json \
+    --theme light \
+    --template minimal-editorial \
+    --preset github-profile \
+    --scale 2 \
+    --format png,svg \
+    --out ./dist \
+    --json
+  ```
 
-If the user also wants a light-mode variant (especially useful for `github-profile` README `<picture>` dark/light switching):
+### Sharpness & Raster Quality Options
 
-```bash
-bannergen render \
-  --brand ./brand.json \
-  --theme light \
-  --template minimal-editorial \
-  --preset github-profile \
-  --format png,svg \
-  --out ./dist \
-  --json
-```
+| Flag / `profile.json` key | Default | Recommended Use |
+|---|---|---|
+| `--scale <0.25..=4.0>` / `"scale"` | `1` (CLI) | Use **`2`** (`@2x`, 192 DPI `pHYs`) for final PNGs on all presets except `youtube-channel` (`1`, 2560×1440). Use `1` for fast QA passes. |
+| `--supersample <1..=4>` / `"supersample"` | auto | Omit to use smart auto (`2×` linear-space Mitchell-Netravali SSAA when `scale < 2`, `1×` at `@2x`). Pass `--supersample 2` with `--scale 1` if strict 1× dimensions are required, or `--supersample 1` for fastest drafts. |
+| `--no-dither` / `"dither": false` | dither ON | Keep enabled (default) to suppress 8-bit banding on dark gradients without touching flat solids or procedural grain. |
 
-Report the generated file paths and any relevant notes clearly to the user.
+Report the generated file paths, final pixel dimensions (`width×height`), and any relevant notes clearly to the user.
 
 ## References
 

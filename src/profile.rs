@@ -15,6 +15,15 @@ pub struct ProfileConfig {
     pub theme: Option<String>,
     #[serde(default)]
     pub avatar: Option<PathBuf>,
+    /// Output pixel scale multiplier (e.g. 2.0 for @2x HiDPI/Retina; default 1.0)
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// Supersampling anti-aliasing factor (1..=4; omit for automatic 2x SSAA at 1x)
+    #[serde(default)]
+    pub supersample: Option<u32>,
+    /// Enable gradient anti-banding dithering (default: true)
+    #[serde(default)]
+    pub dither: Option<bool>,
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
     #[serde(default)]
@@ -32,6 +41,12 @@ pub struct PresetOverride {
     pub template: Option<String>,
     #[serde(default)]
     pub theme: Option<String>,
+    #[serde(default)]
+    pub scale: Option<f32>,
+    #[serde(default)]
+    pub supersample: Option<u32>,
+    #[serde(default)]
+    pub dither: Option<bool>,
     #[serde(default)]
     pub slots: BTreeMap<String, String>,
     #[serde(default)]

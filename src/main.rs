@@ -12,8 +12,10 @@ use bannergen::brand::{BrandKit, LoadedBrand};
 use bannergen::fonts::{clear_font_cache, sync_brand_fonts};
 use bannergen::presets::{all_presets, get_preset};
 use bannergen::profile::{LoadedProfile, ProfileConfig};
-use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet};
-use bannergen::render::{OutputFormat, RenderReport, render_banner_with_preview};
+use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet_with_options};
+use bannergen::render::{
+    OutputFormat, RenderOptions, RenderReport, render_banner_with_options,
+};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{TemplateManifest, list_templates, load_template};
 
@@ -120,6 +122,18 @@ enum Commands {
         #[arg(long, value_delimiter = ',', default_value = "png")]
         format: Vec<String>,
 
+        /// Output pixel scale multiplier (e.g. 1 = preset 1x, 2 = @2x HiDPI/Retina; 0.25..=4.0)
+        #[arg(long, default_value_t = 1.0)]
+        scale: f32,
+
+        /// Supersampling anti-aliasing factor (1 = off, 2..=4 = linear-space SSAA; omit for smart auto)
+        #[arg(long)]
+        supersample: Option<u32>,
+
+        /// Disable subtle anti-banding dithering on smooth gradients
+        #[arg(long)]
+        no_dither: bool,
+
         /// Output directory (resolved relative to current working directory)
         #[arg(long, default_value = "./dist")]
         out: PathBuf,
@@ -157,6 +171,18 @@ enum Commands {
         /// Comma-separated output formats: png, svg, webp, jpg
         #[arg(long, value_delimiter = ',', default_value = "png")]
         format: Vec<String>,
+
+        /// Override output pixel scale multiplier across the pack (e.g. 2 for @2x HiDPI; 0.25..=4.0)
+        #[arg(long)]
+        scale: Option<f32>,
+
+        /// Override supersampling anti-aliasing factor across the pack (1..=4; omit for smart auto)
+        #[arg(long)]
+        supersample: Option<u32>,
+
+        /// Disable subtle anti-banding dithering on smooth gradients
+        #[arg(long)]
+        no_dither: bool,
 
         /// Output directory (resolved relative to current working directory)
         #[arg(long, default_value = "./dist")]
@@ -297,6 +323,7 @@ fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
     let starter_profile = serde_json::json!({
         "brand": "./brand.json",
         "template": "personal-brand",
+        "scale": 2,
         "slots": {
             "badge": "OPEN SOURCE",
             "headline": "Building developer tools",
@@ -305,7 +332,11 @@ fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
         },
         "assets": {},
         "presets": ["x-header", "linkedin-personal", "youtube-channel", "github-profile"],
-        "overrides": {}
+        "overrides": {
+            "youtube-channel": {
+                "scale": 1
+            }
+        }
     });
 
     for (filename, content) in [
@@ -383,9 +414,16 @@ fn print_render_reports(
             .as_ref()
             .map(|t| format!(" theme:{t}"))
             .unwrap_or_default();
+        let scale_suffix = if (r.scale - 1.0).abs() > 0.01 {
+            format!(" @{:.2}x", r.scale)
+                .replace(".00x", "x")
+                .replace(".50x", ".5x")
+        } else {
+            String::new()
+        };
         println!(
-            "✓ {:<18} {}x{}  [{}{}] -> {}",
-            r.preset, r.width, r.height, r.template, theme_suffix, outputs
+            "✓ {:<18} {}x{}{}  [{}{}] -> {}",
+            r.preset, r.width, r.height, scale_suffix, r.template, theme_suffix, outputs
         );
         for w in &r.warnings {
             println!("  ! [{}] {}", w.code, w.message);
@@ -616,6 +654,9 @@ fn main() -> Result<()> {
             guides,
             contact_sheet,
             format,
+            scale,
+            supersample,
+            no_dither,
             out,
             name,
         } => {
@@ -623,6 +664,12 @@ fn main() -> Result<()> {
             let loaded_brand = base_brand.with_theme(theme.as_deref())?;
             let loaded_template = load_template(&template)?;
             let formats = parse_formats(&format)?;
+            let render_opts = RenderOptions {
+                scale,
+                supersample,
+                dither: !no_dither,
+            }
+            .validated()?;
 
             let mut slot_map = BTreeMap::new();
             for (k, v) in sets {
@@ -639,6 +686,7 @@ fn main() -> Result<()> {
                 guides,
                 avatar,
                 offline: cli.offline,
+                scale: render_opts.scale,
             };
 
             let presets: Vec<_> = preset
@@ -656,10 +704,10 @@ fn main() -> Result<()> {
                 None
             };
 
-            let results: Vec<(RenderReport, Option<Vec<u8>>)> = presets
+            let results: Vec<(RenderReport, Option<ContactSheetItem>)> = presets
                 .par_iter()
                 .map(|p| {
-                    render_banner_with_preview(
+                    render_banner_with_options(
                         &loaded_brand,
                         &loaded_template,
                         p,
@@ -667,6 +715,7 @@ fn main() -> Result<()> {
                         &formats,
                         &out,
                         single_name,
+                        render_opts,
                         contact_sheet,
                     )
                 })
@@ -674,12 +723,9 @@ fn main() -> Result<()> {
 
             let mut reports = Vec::with_capacity(results.len());
             let mut sheet_items = Vec::new();
-            for (report, preview) in results {
-                if let Some(png_bytes) = preview {
-                    sheet_items.push(ContactSheetItem {
-                        report: report.clone(),
-                        png_bytes,
-                    });
+            for (report, item) in results {
+                if let Some(sheet_item) = item {
+                    sheet_items.push(sheet_item);
                 }
                 reports.push(report);
             }
@@ -691,7 +737,18 @@ fn main() -> Result<()> {
                     "contact-sheet.png"
                 };
                 let p = out.join(sheet_name);
-                generate_contact_sheet(&loaded_brand.kit.name, &sheet_items, guides, &p)?;
+                let sheet_opts = RenderOptions {
+                    scale: render_opts.scale.clamp(1.0, 2.0),
+                    supersample: render_opts.supersample,
+                    dither: render_opts.dither,
+                };
+                generate_contact_sheet_with_options(
+                    &loaded_brand.kit.name,
+                    &sheet_items,
+                    guides,
+                    &p,
+                    sheet_opts,
+                )?;
                 Some(p)
             } else {
                 None
@@ -708,6 +765,9 @@ fn main() -> Result<()> {
             guides,
             contact_sheet,
             format,
+            scale,
+            supersample,
+            no_dither,
             out,
         } => {
             let loaded_profile = LoadedProfile::load(&profile)?;
@@ -749,7 +809,7 @@ fn main() -> Result<()> {
                 })
                 .collect::<Result<Vec<_>>>()?;
 
-            let results: Vec<(RenderReport, Option<Vec<u8>>)> = resolved_presets
+            let results: Vec<(RenderReport, Option<ContactSheetItem>)> = resolved_presets
                 .par_iter()
                 .map(|p| {
                     let ov = loaded_profile.config.overrides.get(&p.id);
@@ -763,6 +823,27 @@ fn main() -> Result<()> {
                         .or_else(|| ov.and_then(|o| o.theme.as_deref()))
                         .or(loaded_profile.config.theme.as_deref());
                     let themed_brand = base_brand.with_theme(active_theme)?;
+
+                    let eff_scale = scale
+                        .or_else(|| ov.and_then(|o| o.scale))
+                        .or(loaded_profile.config.scale)
+                        .unwrap_or(1.0);
+                    let eff_supersample = supersample
+                        .or_else(|| ov.and_then(|o| o.supersample))
+                        .or(loaded_profile.config.supersample);
+                    let eff_dither = if no_dither {
+                        false
+                    } else {
+                        ov.and_then(|o| o.dither)
+                            .or(loaded_profile.config.dither)
+                            .unwrap_or(true)
+                    };
+                    let render_opts = RenderOptions {
+                        scale: eff_scale,
+                        supersample: eff_supersample,
+                        dither: eff_dither,
+                    }
+                    .validated()?;
 
                     let mut slots = loaded_profile.config.slots.clone();
                     if let Some(o) = ov {
@@ -789,9 +870,10 @@ fn main() -> Result<()> {
                         guides,
                         avatar: default_avatar.clone(),
                         offline: cli.offline,
+                        scale: render_opts.scale,
                     };
 
-                    render_banner_with_preview(
+                    render_banner_with_options(
                         &themed_brand,
                         &tpl,
                         p,
@@ -799,6 +881,7 @@ fn main() -> Result<()> {
                         &formats,
                         &out,
                         None,
+                        render_opts,
                         contact_sheet,
                     )
                 })
@@ -806,12 +889,9 @@ fn main() -> Result<()> {
 
             let mut reports = Vec::with_capacity(results.len());
             let mut sheet_items = Vec::new();
-            for (report, preview) in results {
-                if let Some(png_bytes) = preview {
-                    sheet_items.push(ContactSheetItem {
-                        report: report.clone(),
-                        png_bytes,
-                    });
+            for (report, item) in results {
+                if let Some(sheet_item) = item {
+                    sheet_items.push(sheet_item);
                 }
                 reports.push(report);
             }
@@ -823,7 +903,23 @@ fn main() -> Result<()> {
                     "contact-sheet.png"
                 };
                 let p = out.join(sheet_name);
-                generate_contact_sheet(&base_brand.kit.name, &sheet_items, guides, &p)?;
+                let max_scale = reports
+                    .iter()
+                    .map(|r| r.scale)
+                    .fold(1.0f32, f32::max)
+                    .clamp(1.0, 2.0);
+                let sheet_opts = RenderOptions {
+                    scale: max_scale,
+                    supersample,
+                    dither: !no_dither,
+                };
+                generate_contact_sheet_with_options(
+                    &base_brand.kit.name,
+                    &sheet_items,
+                    guides,
+                    &p,
+                    sheet_opts,
+                )?;
                 Some(p)
             } else {
                 None

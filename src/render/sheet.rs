@@ -1,18 +1,31 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use resvg::usvg::{Options, Tree};
 
 use crate::fonts::build_usvg_fontdb;
-use crate::render::RenderReport;
+use crate::render::{
+    DEFAULT_DPI, RenderOptions, RenderReport, apply_gradient_anti_banding_dither,
+    downsample_pixmap_linear, encode_png_with_dpi, unpremultiply_rgba,
+};
 
 pub struct ContactSheetItem {
     pub report: RenderReport,
-    pub png_bytes: Vec<u8>,
+    /// Logical SVG canvas width (preset width, before `--scale`).
+    pub logical_width: u32,
+    /// Logical SVG canvas height (preset height, before `--scale`).
+    pub logical_height: u32,
+    /// Compiled vector SVG for direct sharp rasterization into the contact sheet card.
+    pub compiled_svg: Option<String>,
+    /// Resolved font files required by `compiled_svg`.
+    pub resolved_font_files: Vec<PathBuf>,
+    /// Optional fallback raster PNG bytes if `compiled_svg` is absent.
+    pub png_bytes: Option<Vec<u8>>,
 }
 
 fn xml_escape(input: &str) -> String {
@@ -30,10 +43,27 @@ pub fn generate_contact_sheet(
     guides: bool,
     out_path: &Path,
 ) -> Result<()> {
+    generate_contact_sheet_with_options(
+        brand_name,
+        items,
+        guides,
+        out_path,
+        RenderOptions::default(),
+    )
+}
+
+pub fn generate_contact_sheet_with_options(
+    brand_name: &str,
+    items: &[ContactSheetItem],
+    guides: bool,
+    out_path: &Path,
+    opts: RenderOptions,
+) -> Result<()> {
     if items.is_empty() {
         return Ok(());
     }
 
+    let opts = opts.validated()?;
     let sheet_w: f32 = 1600.0;
     let pad_x: f32 = 48.0;
     let card_w: f32 = sheet_w - pad_x * 2.0;
@@ -58,11 +88,11 @@ pub fn generate_contact_sheet(
     let mut layouts = Vec::with_capacity(items.len());
 
     for item in items {
-        let rw = item.report.width as f32;
-        let rh = item.report.height as f32;
-        let scale = (max_img_w / rw).min(max_img_h / rh).min(1.4);
-        let img_w = (rw * scale).round();
-        let img_h = (rh * scale).round();
+        let rw = item.logical_width.max(1) as f32;
+        let rh = item.logical_height.max(1) as f32;
+        let card_scale = (max_img_w / rw).min(max_img_h / rh).min(1.4);
+        let img_w = (rw * card_scale).round().max(1.0);
+        let img_h = (rh * card_scale).round().max(1.0);
         let warn_lines = item.report.warnings.len().min(3) as f32;
         let warn_h = if warn_lines > 0.0 {
             14.0 + warn_lines * 20.0
@@ -70,8 +100,8 @@ pub fn generate_contact_sheet(
             0.0
         };
         let card_h = 54.0 + img_h + img_pad + warn_h;
-        let img_x = pad_x + (card_w - img_w) * 0.5;
-        let img_y = cursor_y + 54.0;
+        let img_x = (pad_x + (card_w - img_w) * 0.5).round();
+        let img_y = (cursor_y + 54.0).round();
 
         layouts.push(CardLayout {
             y: cursor_y,
@@ -121,7 +151,7 @@ pub fn generate_contact_sheet(
         )
     };
     let pill_w = (pill_text.len() as f32 * 9.5 + 32.0).max(160.0);
-    let pill_x = sheet_w - pad_x - pill_w;
+    let pill_x = (sheet_w - pad_x - pill_w).round();
     svg.push_str(&format!(
         r##"  <rect x="{pill_x:.1}" y="30" width="{pill_w:.1}" height="34" rx="17" fill="{pill_bg}" stroke="{pill_stroke}" stroke-width="1.5" />
   <text x="{tx:.1}" y="52" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="13" fill="{pill_fg}">{pill_text}</text>
@@ -131,13 +161,22 @@ pub fn generate_contact_sheet(
 
     for (item, lay) in items.iter().zip(layouts.iter()) {
         let r = &item.report;
-        let b64 = STANDARD.encode(&item.png_bytes);
         let theme_tag = r
             .theme
             .as_ref()
             .map(|t| format!(" · theme:{t}"))
             .unwrap_or_default();
-        let meta = format!("{}x{} · {}{}", r.width, r.height, r.template, theme_tag);
+        let scale_tag = if (r.scale - 1.0).abs() > 0.01 {
+            format!(" (@{:.2}x)", r.scale)
+                .replace(".00x", "x")
+                .replace(".50x", ".5x")
+        } else {
+            String::new()
+        };
+        let meta = format!(
+            "{}x{}{} · {}{}",
+            r.width, r.height, scale_tag, r.template, theme_tag
+        );
 
         let (badge_bg, badge_fg, badge_txt) = if r.warnings.is_empty() {
             ("#064E3B", "#6EE7B7", "OK".to_string())
@@ -145,7 +184,7 @@ pub fn generate_contact_sheet(
             ("#78350F", "#FDE68A", format!("{} WARN", r.warnings.len()))
         };
         let badge_w: f32 = 86.0;
-        let badge_x = pad_x + card_w - 20.0 - badge_w;
+        let badge_x = (pad_x + card_w - 20.0 - badge_w).round();
 
         svg.push_str(&format!(
             r##"  <rect x="{pad_x}" y="{y:.1}" width="{card_w}" height="{ch:.1}" rx="14" fill="#111827" stroke="#1F2937" stroke-width="1.5" />
@@ -154,7 +193,6 @@ pub fn generate_contact_sheet(
   <rect x="{badge_x:.1}" y="{by:.1}" width="{badge_w}" height="24" rx="12" fill="{badge_bg}" />
   <text x="{btx:.1}" y="{bty:.1}" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="12" fill="{badge_fg}">{badge_txt}</text>
   <rect x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" fill="#020617" stroke="#334155" stroke-width="1.5" />
-  <image x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" href="data:image/png;base64,{b64}" preserveAspectRatio="xMidYMid meet" />
 "##,
             y = lay.y,
             ch = lay.card_h,
@@ -171,6 +209,21 @@ pub fn generate_contact_sheet(
             iw = lay.img_w,
             ih = lay.img_h,
         ));
+
+        // Only embed raster <image> in chrome SVG if no vector SVG was provided
+        if item.compiled_svg.is_none()
+            && let Some(png_bytes) = &item.png_bytes
+        {
+            let b64 = STANDARD.encode(png_bytes);
+            svg.push_str(&format!(
+                r##"  <image x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" href="data:image/png;base64,{b64}" preserveAspectRatio="xMidYMid meet" />
+"##,
+                ix = lay.img_x,
+                iy = lay.img_y,
+                iw = lay.img_w,
+                ih = lay.img_h,
+            ));
+        }
 
         for (wi, warn) in r.warnings.iter().take(3).enumerate() {
             let wy = lay.img_y + lay.img_h + 24.0 + (wi as f32 * 20.0);
@@ -191,16 +244,86 @@ pub fn generate_contact_sheet(
 
     svg.push_str("</svg>");
 
+    let sheet_scale = opts.scale.clamp(0.25, 2.0);
+    let out_w = (sheet_w * sheet_scale).round().max(1.0) as u32;
+    let out_h = ((sheet_h as f32) * sheet_scale).round().max(1.0) as u32;
+    let ssaa = opts.effective_supersample(out_w, out_h);
+
+    let work_w = out_w.saturating_mul(ssaa);
+    let work_h = out_h.saturating_mul(ssaa);
+    let work_scale = sheet_scale * (ssaa as f32);
+
     let fontdb = build_usvg_fontdb(&[]);
-    let options = Options {
+    let usvg_opts = Options {
         fontdb: Arc::new(fontdb),
+        dpi: DEFAULT_DPI,
         ..Options::default()
     };
-    let tree = Tree::from_str(&svg, &options).context("Failed to parse contact sheet SVG")?;
-    let mut pixmap = Pixmap::new(sheet_w as u32, sheet_h)
+    let tree = Tree::from_str(&svg, &usvg_opts).context("Failed to parse contact sheet SVG")?;
+    let mut pixmap = Pixmap::new(work_w, work_h)
         .context("Failed to allocate contact sheet pixel buffer")?;
-    resvg::render(&tree, Transform::default(), &mut pixmap.as_mut());
-    pixmap.save_png(out_path).with_context(|| {
+    resvg::render(
+        &tree,
+        Transform::from_scale(work_scale, work_scale),
+        &mut pixmap.as_mut(),
+    );
+
+    // Directly rasterize each banner from its vector SVG into exact card pixel dimensions
+    // (eliminates 1x PNG resampling/upscaling blur completely).
+    for (item, lay) in items.iter().zip(layouts.iter()) {
+        let Some(banner_svg) = &item.compiled_svg else {
+            continue;
+        };
+        let card_px_x = (lay.img_x * work_scale).round() as i32;
+        let card_px_y = (lay.img_y * work_scale).round() as i32;
+        let card_px_w = (lay.img_w * work_scale).round().max(1.0) as u32;
+        let card_px_h = (lay.img_h * work_scale).round().max(1.0) as u32;
+
+        let item_fontdb = build_usvg_fontdb(&item.resolved_font_files);
+        let item_opts = Options {
+            fontdb: Arc::new(item_fontdb),
+            dpi: DEFAULT_DPI,
+            ..Options::default()
+        };
+        let banner_tree = Tree::from_str(banner_svg, &item_opts).with_context(|| {
+            format!(
+                "Failed to parse compiled SVG for contact sheet card '{}'",
+                item.report.preset
+            )
+        })?;
+
+        let sx = card_px_w as f32 / item.logical_width.max(1) as f32;
+        let sy = card_px_h as f32 / item.logical_height.max(1) as f32;
+
+        let mut card_pm = Pixmap::new(card_px_w, card_px_h)
+            .context("Failed to allocate contact sheet card pixel buffer")?;
+        resvg::render(
+            &banner_tree,
+            Transform::from_scale(sx, sy),
+            &mut card_pm.as_mut(),
+        );
+        pixmap.draw_pixmap(
+            card_px_x,
+            card_px_y,
+            card_pm.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
+    let rgba = if ssaa > 1 {
+        downsample_pixmap_linear(&pixmap, out_w, out_h, opts.dither)
+    } else {
+        let mut img = unpremultiply_rgba(&pixmap);
+        if opts.dither {
+            apply_gradient_anti_banding_dither(&mut img);
+        }
+        img
+    };
+
+    let bytes = encode_png_with_dpi(&rgba, DEFAULT_DPI * sheet_scale)?;
+    fs::write(out_path, bytes).with_context(|| {
         format!(
             "Failed to write contact sheet PNG to {}",
             out_path.display()

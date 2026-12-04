@@ -83,11 +83,12 @@ pub fn build_noise_filter(id: &str, frequency: f32, seed: u32) -> Element {
     filter
 }
 
-/// Rasterize a background-only SVG once into a `Pixmap` of `(width, height)`.
+/// Rasterize a background-only SVG once into a `Pixmap` of `(width * scale, height * scale)`.
 pub fn render_svg_to_pixmap(
     svg: &str,
     width: u32,
     height: u32,
+    scale: f32,
     resolved_font_files: &[PathBuf],
 ) -> Result<Pixmap> {
     let fontdb = build_usvg_fontdb(resolved_font_files);
@@ -97,9 +98,12 @@ pub fn render_svg_to_pixmap(
     };
     let tree = Tree::from_str(svg, &options)
         .context("Failed to parse background SVG for backdrop-blur pass")?;
-    let mut pixmap =
-        Pixmap::new(width, height).context("Failed to allocate backdrop-blur pixmap")?;
-    resvg::render(&tree, Transform::default(), &mut pixmap.as_mut());
+    let eff_scale = scale.clamp(0.25, 4.0);
+    let pw = ((width as f32) * eff_scale).round().max(1.0) as u32;
+    let ph = ((height as f32) * eff_scale).round().max(1.0) as u32;
+    let mut pixmap = Pixmap::new(pw, ph).context("Failed to allocate backdrop-blur pixmap")?;
+    let transform = Transform::from_scale(eff_scale, eff_scale);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
     Ok(pixmap)
 }
 
