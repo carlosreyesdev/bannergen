@@ -467,3 +467,138 @@ fn background_asset_slots_do_not_trigger_safe_area_or_avatar_warnings() {
         report.warnings
     );
 }
+
+#[test]
+fn backdrop_blur_blurs_background_strictly_inside_glass_card() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let dir = tempdir().unwrap();
+
+    // Sharp blue/red vertical split at x=600 in background, glass card centered across x=600 in content
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <g data-region="background">
+        <rect x="0" y="0" width="600" height="360" fill="#0022FF" />
+        <rect x="600" y="0" width="600" height="360" fill="#FF2200" />
+      </g>
+      <g data-region="content">
+        <rect
+          x="300" y="60" width="600" height="240" rx="24"
+          data-backdrop-blur="20"
+          data-backdrop-saturate="1.15"
+          data-noise="0.04"
+          fill="#FFFFFF" fill-opacity="0.10"
+          stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5"
+        />
+        <text x="600" y="190" text-anchor="middle" font-size="40"
+          data-slot="headline" data-font="heading"
+          data-max-width="520" data-max-lines="1"
+          data-brand-fill="text" fill="#FFFFFF">Frosted Glass</text>
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("glass.svg");
+    std::fs::write(&svg_path, svg).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+
+    for preset_id in ["x-header", "youtube-channel"] {
+        let preset = get_preset(preset_id).unwrap();
+        let report = render_banner(
+            &brand,
+            &tpl,
+            &preset,
+            &RenderData::default(),
+            &[OutputFormat::Png, OutputFormat::Svg],
+            dir.path(),
+            Some(preset_id),
+        )
+        .unwrap();
+
+        assert!(
+            report.warnings.is_empty(),
+            "unexpected warnings on {preset_id}: {:?}",
+            report.warnings
+        );
+
+        let compiled = std::fs::read_to_string(&report.outputs[1]).unwrap();
+        assert!(compiled.contains("bannergen-backdrop-clip-1"));
+        assert!(compiled.contains("data:image/png;base64,"));
+        assert!(!compiled.contains("data-backdrop-blur"));
+        assert!(!compiled.contains("__bannergen_"));
+
+        let png = image::open(&report.outputs[0]).unwrap().to_rgba8();
+        let cx = preset.width / 2;
+
+        // Outside the card (near top edge y=10), the blue/red split must stay sharp
+        let top_left = png.get_pixel(cx - 8, 10);
+        let top_right = png.get_pixel(cx + 8, 10);
+        assert!(
+            top_left[2] > 200 && top_left[0] < 30,
+            "{preset_id} top_left should be pure blue: {:?}",
+            top_left
+        );
+        assert!(
+            top_right[0] > 200 && top_right[2] < 30,
+            "{preset_id} top_right should be pure red: {:?}",
+            top_right
+        );
+
+        // Inside the glass card right along the split (below headline, e.g. 58% of height),
+        // the blue & red halves must be blended together by the backdrop blur
+        let sa = preset.safe_area;
+        let sample_y = (sa.y + sa.height * 0.72) as u32;
+        let inside_mid = png.get_pixel(cx, sample_y);
+        assert!(
+            inside_mid[0] > 70 && inside_mid[2] > 70,
+            "{preset_id} center inside glass card should blend red & blue: {:?}",
+            inside_mid
+        );
+    }
+}
+
+#[test]
+fn noise_overlay_produces_grain_on_flat_background_and_standalone_shapes() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let preset = get_preset("github-profile").unwrap();
+    let dir = tempdir().unwrap();
+
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <g data-region="background">
+        <rect x="0" y="0" width="1200" height="360" fill="#1E293B" data-noise="0.20" data-noise-frequency="0.8" data-noise-seed="7" />
+      </g>
+      <g data-region="content">
+        <rect x="80" y="60" width="400" height="200" rx="20" data-noise="0.12" />
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("noise.svg");
+    std::fs::write(&svg_path, svg).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &RenderData::default(),
+        &[OutputFormat::Png, OutputFormat::Svg],
+        dir.path(),
+        Some("noise-out"),
+    )
+    .unwrap();
+
+    let compiled = std::fs::read_to_string(&report.outputs[1]).unwrap();
+    assert!(compiled.contains("bannergen-noise-1"));
+    assert!(compiled.contains("bannergen-noise-2"));
+    assert!(compiled.contains("feTurbulence"));
+    assert!(!compiled.contains("data-noise"));
+
+    // Verify pixels across the flat background actually have grain variance
+    let png = image::open(&report.outputs[0]).unwrap().to_rgba8();
+    let mut distinct_reds = std::collections::BTreeSet::new();
+    for x in 900..1000 {
+        distinct_reds.insert(png.get_pixel(x, 100)[0]);
+    }
+    assert!(
+        distinct_reds.len() > 8,
+        "expected procedural grain variance across flat background, got {} distinct values",
+        distinct_reds.len()
+    );
+}

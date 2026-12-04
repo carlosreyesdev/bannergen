@@ -11,6 +11,10 @@ use crate::brand::{FontStyle, LoadedBrand};
 use crate::fonts::{build_cosmic_font_system, resolve_brand_fonts};
 use crate::presets::{Preset, Rect};
 use crate::svg::assets::load_asset_as_data_uri;
+use crate::svg::effects::{
+    build_noise_filter, clone_shape_geometry, encode_blurred_backdrop_data_uri,
+    render_svg_to_pixmap,
+};
 use crate::svg::guides::append_guides_overlay;
 use crate::svg::text::{
     FitMode, LetterSpacingSpec, TextLayoutRequest, apply_text_transform, layout_text,
@@ -48,6 +52,29 @@ pub struct CompiledSvg {
     pub resolved_font_files: Vec<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct RegionTransform {
+    tx: f32,
+    ty: f32,
+    scale: f32,
+}
+
+impl Default for RegionTransform {
+    fn default() -> Self {
+        Self {
+            tx: 0.0,
+            ty: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BackdropRequest {
+    sigma_px: f32,
+    saturate: f32,
+}
+
 struct CompileCtx<'a> {
     brand: &'a LoadedBrand,
     template: &'a LoadedTemplate,
@@ -59,6 +86,8 @@ struct CompileCtx<'a> {
     tracked_slots: Vec<TrackedSlot>,
     generated_defs: Vec<Element>,
     clip_counter: usize,
+    noise_counter: usize,
+    backdrop_requests: BTreeMap<String, BackdropRequest>,
 }
 
 impl<'a> CompileCtx<'a> {
@@ -94,12 +123,17 @@ impl<'a> CompileCtx<'a> {
         }
     }
 
-    fn process_element(&mut self, el: &mut Element, in_background: bool) -> Result<bool> {
+    fn process_element(
+        &mut self,
+        el: &mut Element,
+        in_background: bool,
+        current_transform: RegionTransform,
+    ) -> Result<(bool, Option<Element>, Option<Element>)> {
         // 1. Conditional visibility via data-if (supports "key" or "!key")
         if let Some(cond_expr) = el.attributes.get("data-if").cloned()
             && !self.evaluate_condition(&cond_expr)
         {
-            return Ok(false);
+            return Ok((false, None, None));
         }
 
         // 2. Brand color tokens
@@ -128,6 +162,7 @@ impl<'a> CompileCtx<'a> {
 
         // 3. Region layout transforms (background full-bleed vs content anchored inside preset safe_area)
         let mut child_in_background = in_background;
+        let mut child_transform = current_transform;
         if let Some(region) = el.attributes.get("data-region").cloned() {
             let vb = self.template.manifest.view_box;
             let tpl_w = vb[2].max(1.0);
@@ -146,6 +181,7 @@ impl<'a> CompileCtx<'a> {
                     let ty = (ph - scaled_h) * 0.5 - vb[1] * scale;
                     let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
                     prepend_transform(el, &transform);
+                    child_transform = RegionTransform { tx, ty, scale };
                 }
                 "content" => {
                     child_in_background = false;
@@ -162,6 +198,9 @@ impl<'a> CompileCtx<'a> {
                     let ty = sa.y + (sa.height - scaled_h) * 0.5 - cbox.y * scale;
                     let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
                     prepend_transform(el, &transform);
+                    el.attributes
+                        .insert("__bannergen_content".to_string(), "1".to_string());
+                    child_transform = RegionTransform { tx, ty, scale };
                 }
                 _ => {}
             }
@@ -180,14 +219,130 @@ impl<'a> CompileCtx<'a> {
                 if let Some(path) = self.data.assets.get(&slot_id).cloned() {
                     self.compile_image_slot(el, &slot_id, &path, child_in_background)?;
                 } else {
-                    return Ok(false);
+                    return Ok((false, None, None));
                 }
             } else if let Some(brand_key) = el.attributes.get("data-brand-asset").cloned() {
                 if let Some(path) = self.brand.resolve_asset(&brand_key) {
                     self.compile_image_slot(el, &brand_key, &path, child_in_background)?;
                 } else {
-                    return Ok(false);
+                    return Ok((false, None, None));
                 }
+            }
+        }
+
+        // 5b. Glassmorphism backdrop blur (generates clipped backdrop placeholder before this element)
+        let mut before_sibling = None;
+        if let Some(blur_raw) = el.attributes.get("data-backdrop-blur").cloned()
+            && let Ok(radius_tpl) = blur_raw.trim().trim_end_matches("px").parse::<f32>()
+            && radius_tpl > 0.0
+        {
+            let saturate: f32 = el
+                .attributes
+                .get("data-backdrop-saturate")
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(1.0)
+                .clamp(0.0, 3.0);
+
+            let sigma_px = (radius_tpl * current_transform.scale).clamp(0.5, 120.0);
+            let key = format!(
+                "s{}_sat{}",
+                (sigma_px * 10.0).round() as u32,
+                (saturate * 100.0).round() as u32
+            );
+            self.backdrop_requests
+                .entry(key.clone())
+                .or_insert(BackdropRequest { sigma_px, saturate });
+
+            self.clip_counter += 1;
+            let clip_id = format!("bannergen-backdrop-clip-{}", self.clip_counter);
+            let mut cp = Element::new("clipPath");
+            cp.attributes.insert("id".into(), clip_id.clone());
+            cp.children
+                .push(XMLNode::Element(clone_shape_geometry(el)));
+            self.generated_defs.push(cp);
+
+            let scale = current_transform.scale.max(1e-5);
+            let inv_x = -current_transform.tx / scale;
+            let inv_y = -current_transform.ty / scale;
+            let inv_w = self.preset.width as f32 / scale;
+            let inv_h = self.preset.height as f32 / scale;
+
+            let mut img = Element::new("image");
+            img.attributes.insert("x".into(), format!("{inv_x:.3}"));
+            img.attributes.insert("y".into(), format!("{inv_y:.3}"));
+            img.attributes.insert("width".into(), format!("{inv_w:.3}"));
+            img.attributes
+                .insert("height".into(), format!("{inv_h:.3}"));
+            img.attributes
+                .insert("preserveAspectRatio".into(), "none".into());
+            img.attributes
+                .insert("clip-path".into(), format!("url(#{clip_id})"));
+            img.attributes
+                .insert("__bannergen_backdrop_key".into(), key);
+
+            before_sibling = Some(img);
+        }
+
+        // 5c. Procedural grain / noise overlay via data-noise="<0.0..1.0>"
+        let mut after_sibling = None;
+        if let Some(noise_raw) = el.attributes.get("data-noise").cloned()
+            && let Ok(amount) = noise_raw.trim().parse::<f32>()
+            && amount > 0.0
+        {
+            let clamped = amount.clamp(0.0, 1.0);
+            let freq: f32 = el
+                .attributes
+                .get("data-noise-frequency")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(0.75);
+            let seed: u32 = el
+                .attributes
+                .get("data-noise-seed")
+                .and_then(|v| v.trim().parse().ok())
+                .unwrap_or(2);
+
+            self.noise_counter += 1;
+            let filter_id = format!("bannergen-noise-{}", self.noise_counter);
+            self.generated_defs
+                .push(build_noise_filter(&filter_id, freq, seed));
+
+            let has_visible_fill = el
+                .attributes
+                .get("fill")
+                .map(|v| {
+                    let t = v.trim();
+                    !t.is_empty()
+                        && !t.eq_ignore_ascii_case("none")
+                        && !t.eq_ignore_ascii_case("transparent")
+                })
+                .unwrap_or(false);
+            let has_visible_stroke = el
+                .attributes
+                .get("stroke")
+                .map(|v| {
+                    let t = v.trim();
+                    !t.is_empty()
+                        && !t.eq_ignore_ascii_case("none")
+                        && !t.eq_ignore_ascii_case("transparent")
+                })
+                .unwrap_or(false);
+
+            if has_visible_fill || has_visible_stroke || before_sibling.is_some() {
+                let mut noise_el = clone_shape_geometry(el);
+                noise_el.attributes.insert("fill".into(), "#808080".into());
+                noise_el
+                    .attributes
+                    .insert("opacity".into(), format!("{clamped:.3}"));
+                noise_el
+                    .attributes
+                    .insert("filter".into(), format!("url(#{filter_id})"));
+                after_sibling = Some(noise_el);
+            } else {
+                el.attributes.insert("fill".into(), "#808080".into());
+                el.attributes
+                    .insert("opacity".into(), format!("{clamped:.3}"));
+                el.attributes
+                    .insert("filter".into(), format!("url(#{filter_id})"));
             }
         }
 
@@ -197,8 +352,19 @@ impl<'a> CompileCtx<'a> {
         for node in children {
             match node {
                 XMLNode::Element(mut child) => {
-                    if self.process_element(&mut child, child_in_background)? {
+                    let (keep, before, after) = self.process_element(
+                        &mut child,
+                        child_in_background,
+                        child_transform,
+                    )?;
+                    if keep {
+                        if let Some(b) = before {
+                            next_children.push(XMLNode::Element(b));
+                        }
                         next_children.push(XMLNode::Element(child));
+                        if let Some(a) = after {
+                            next_children.push(XMLNode::Element(a));
+                        }
                     }
                 }
                 other => next_children.push(other),
@@ -209,7 +375,7 @@ impl<'a> CompileCtx<'a> {
         // 7. Strip internal data-* attributes for clean output SVG
         el.attributes.retain(|k, _| !k.starts_with("data-"));
 
-        Ok(true)
+        Ok((true, before_sibling, after_sibling))
     }
 
     fn compile_text_slot(&mut self, el: &mut Element, slot_id: &str, in_background: bool) {
@@ -476,6 +642,49 @@ fn extract_plain_text(el: &Element) -> String {
     buf
 }
 
+fn strip_content_and_placeholders(el: &mut Element) {
+    let children = std::mem::take(&mut el.children);
+    let mut kept = Vec::with_capacity(children.len());
+    for node in children {
+        match node {
+            XMLNode::Element(mut child) => {
+                if child.attributes.contains_key("__bannergen_content")
+                    || child.attributes.contains_key("__bannergen_backdrop_key")
+                {
+                    continue;
+                }
+                strip_content_and_placeholders(&mut child);
+                kept.push(XMLNode::Element(child));
+            }
+            other => kept.push(other),
+        }
+    }
+    el.children = kept;
+}
+
+fn finalize_backdrop_placeholders(el: &mut Element, uris: &BTreeMap<String, String>) {
+    el.attributes.remove("__bannergen_content");
+    if let Some(key) = el.attributes.remove("__bannergen_backdrop_key")
+        && let Some(uri) = uris.get(&key)
+    {
+        el.attributes.insert("href".into(), uri.clone());
+    }
+    for node in &mut el.children {
+        if let XMLNode::Element(child) = node {
+            finalize_backdrop_placeholders(child, uris);
+        }
+    }
+}
+
+fn serialize_svg_element(root: &Element) -> Result<String> {
+    let mut out_bytes = Vec::new();
+    let cfg = EmitterConfig::new()
+        .perform_indent(true)
+        .write_document_declaration(false);
+    root.write_with_config(&mut out_bytes, cfg)?;
+    Ok(String::from_utf8(out_bytes)?)
+}
+
 pub fn compile_svg(
     brand: &LoadedBrand,
     template: &LoadedTemplate,
@@ -520,9 +729,11 @@ pub fn compile_svg(
         tracked_slots: Vec::new(),
         generated_defs: Vec::new(),
         clip_counter: 0,
+        noise_counter: 0,
+        backdrop_requests: BTreeMap::new(),
     };
 
-    ctx.process_element(&mut root, false)?;
+    ctx.process_element(&mut root, false, RegionTransform::default())?;
 
     if !ctx.generated_defs.is_empty() {
         if let Some(defs) = root.get_mut_child("defs") {
@@ -538,16 +749,28 @@ pub fn compile_svg(
         }
     }
 
+    if !ctx.backdrop_requests.is_empty() {
+        let mut bg_root = root.clone();
+        strip_content_and_placeholders(&mut bg_root);
+        let bg_svg = serialize_svg_element(&bg_root)?;
+        let bg_pixmap =
+            render_svg_to_pixmap(&bg_svg, preset.width, preset.height, &resolved_font_files)?;
+
+        let mut backdrop_uris = BTreeMap::new();
+        for (key, req) in &ctx.backdrop_requests {
+            let uri = encode_blurred_backdrop_data_uri(&bg_pixmap, req.sigma_px, req.saturate)?;
+            backdrop_uris.insert(key.clone(), uri);
+        }
+        finalize_backdrop_placeholders(&mut root, &backdrop_uris);
+    } else {
+        finalize_backdrop_placeholders(&mut root, &BTreeMap::new());
+    }
+
     if data.guides {
         append_guides_overlay(&mut root, preset, data.avatar.as_deref())?;
     }
 
-    let mut out_bytes = Vec::new();
-    let cfg = EmitterConfig::new()
-        .perform_indent(true)
-        .write_document_declaration(false);
-    root.write_with_config(&mut out_bytes, cfg)?;
-    let svg = String::from_utf8(out_bytes)?;
+    let svg = serialize_svg_element(&root)?;
 
     Ok(CompiledSvg {
         svg,
