@@ -21,13 +21,14 @@
 |---|---|---|
 | `EXCEEDS_SAFE_AREA` | Rendered slot bounding box extends outside the preset's safe rectangle | Shorten text, lower `data-max-width`, or move element inside `contentBox` |
 | `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE` | Slot intersects a desktop/mobile avatar occlusion zone | Ensure content lives inside `<g data-region="content">` and stays within `contentBox` |
+| `SLOT_OVERLAP` | Two foreground slots (text or asset) collide with each other | Increase vertical/horizontal spacing between slots, shorten multi-line `headline`, or lower `font-size` / `data-max-width` |
 | `TEXT_TRUNCATED` | Text still overflowed `data-max-lines` at `data-min-size` and was clipped with `…` | Tighten copy (preferred) or raise `data-max-lines` / lower `data-min-size` |
 | `LOW_RES_ASSET` | User photo/image is smaller than 75% of the target slot dimensions | Request a higher-resolution source image or use an SVG vector asset |
 | `FONT_RESOLVE_WARNING` | Configured local or Google Font could not be loaded (fell back to embedded font) | Verify local path, run `bannergen fonts sync ./brand.json`, or disable `--offline` |
 
-## Visual Inspection Checklist (on `contact-sheet-guides.png`)
+## Visual Inspection Checklist (on `contact-sheet-guides.jpg`)
 
-Before exporting clean finals, inspect `contact-sheet-guides.png` and verify:
+For custom templates or layout changes (built-in templates with `warnings: []` do not require opening images), inspect `contact-sheet-guides.jpg` and verify:
 1. **Zero collisions:** No text, badge, or logo touches red avatar circles/rects or crosses cyan `SAFE AREA` lines.
 2. **Readability at thumbnail scale:** Headline stands out immediately; subheadline and handle don't blend into the background.
 3. **Line breaks & spacing:** No awkward single-word orphans, no vertical collision between multi-line `headline` and `subheadline`.

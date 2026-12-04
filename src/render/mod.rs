@@ -2,13 +2,13 @@ pub mod inspect;
 pub mod sheet;
 
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use image::codecs::jpeg::JpegEncoder;
-use image::{ImageFormat, RgbImage, RgbaImage};
+use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
+use image::{ExtendedColorType, ImageEncoder, ImageFormat, RgbImage, RgbaImage};
 use rayon::prelude::*;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Tree};
@@ -469,7 +469,7 @@ pub(crate) fn unpremultiply_rgba(pixmap: &Pixmap) -> RgbaImage {
     RgbaImage::from_raw(pixmap.width(), pixmap.height(), raw).expect("pixmap dimensions match")
 }
 
-fn rgba_to_rgb(rgba: &RgbaImage) -> RgbImage {
+pub(crate) fn rgba_to_rgb(rgba: &RgbaImage) -> RgbImage {
     let mut rgb = RgbImage::new(rgba.width(), rgba.height());
     for (x, y, px) in rgba.enumerate_pixels() {
         rgb.put_pixel(x, y, image::Rgb([px[0], px[1], px[2]]));
@@ -525,13 +525,34 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// Encode an `RgbaImage` as lossless PNG and inject a standard `pHYs` DPI metadata chunk
-/// (96 DPI at 1x, 192 DPI at 2x, etc.) right after `IHDR`.
+/// Encode an `RgbaImage` as lossless PNG (stripping alpha to 24-bit RGB when fully opaque
+/// for ~25–35% smaller files) with `Default` compression + `Adaptive` filtering, and inject
+/// a standard `pHYs` DPI metadata chunk (96 DPI at 1x, 192 DPI at 2x, etc.) right after `IHDR`.
 pub(crate) fn encode_png_with_dpi(rgba: &RgbaImage, dpi: f32) -> Result<Vec<u8>> {
-    let mut buf = Cursor::new(Vec::new());
-    rgba.write_to(&mut buf, ImageFormat::Png)
-        .context("Failed to encode PNG image")?;
-    let encoded = buf.into_inner();
+    let mut encoded = Vec::new();
+    let encoder =
+        PngEncoder::new_with_quality(&mut encoded, CompressionType::Default, PngFilter::Adaptive);
+    let is_opaque = rgba.pixels().all(|p| p[3] == 255);
+    if is_opaque {
+        let rgb = rgba_to_rgb(rgba);
+        encoder
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                ExtendedColorType::Rgb8,
+            )
+            .context("Failed to encode opaque RGB PNG image")?;
+    } else {
+        encoder
+            .write_image(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+                ExtendedColorType::Rgba8,
+            )
+            .context("Failed to encode RGBA PNG image")?;
+    }
 
     // Standard PNG layout: 8-byte signature + 25-byte IHDR chunk (4 len + 4 type + 13 data + 4 crc)
     if encoded.len() < 33 || &encoded[0..8] != b"\x89PNG\r\n\x1a\n" || &encoded[12..16] != b"IHDR" {
@@ -555,7 +576,7 @@ pub(crate) fn encode_png_with_dpi(rgba: &RgbaImage, dpi: f32) -> Result<Vec<u8>>
     Ok(out)
 }
 
-fn encode_jpeg_high_quality(rgb: &RgbImage, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode_jpeg_high_quality(rgb: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut enc = JpegEncoder::new_with_quality(&mut out, quality);
     enc.encode_image(rgb)

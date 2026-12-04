@@ -23,10 +23,12 @@ cargo install --path .
 
 All commands support `--json` for structured machine-readable output. Output paths (`--out`) resolve against the current working directory (`cwd`); asset/font paths declared inside `brand.json` or `profile.json` resolve relative to that JSON/YAML file's directory.
 
-## Context & Token Hygiene (Avoid Auto-Compaction)
+## Context & Token Hygiene (Avoid Auto-Compaction & HTTP 413)
 
 - **NEVER `read`, `cat`, or `grep` compiled `.svg` files in `./dist/`** — they embed full base64 PNGs (`data-backdrop-blur`, raster photos, `--avatar`) that can dump tens or hundreds of thousands of tokens into context in one turn. Only inspect/edit *source* templates under `./templates/<id>/template.svg`.
-- **Inspect only `contact-sheet-guides.png` during QA** — do NOT open every individual preset PNG in parallel; the contact sheet already renders all covers cleanly in a compact 1600px vector grid.
+- **Use selective visual QA (do not open images unnecessarily):**
+  - **Built-in templates with `warnings: []`:** Skip opening images unless the user asks for visual review — `bannergen` already validates safe areas, avatar occlusions, `SLOT_OVERLAP`, `TEXT_TRUNCATED`, and WCAG contrast deterministically in JSON.
+  - **Custom templates or layout changes:** Open **only** `contact-sheet-guides.jpg` (never open individual preset PNGs in parallel). When comparing multiple template variants, inspect **at most 1–2 contact sheets per turn** so request payloads stay well below HTTP body limits (`413`).
 - **Load references on demand** — only read `aesthetics.md` if the user lacks brand direction, and `svg-template-spec.md` only when authoring a custom template.
 - **Prefer concise CLI discovery** — use plain-text `bannergen presets list` (~600 B vs 8 KB `--json`), inspect only the specific preset/template you need, and run `bannergen schema ...` only if validation fails.
 
@@ -87,7 +89,7 @@ Profile covers have limited vertical space and must be scannable in <2 seconds:
 
 ### 4. Render QA Pass (`--guides --contact-sheet`)
 
-Always run a QA pass **first** with `--guides` and `--contact-sheet` (and `--avatar <path>` if the user provided their profile photo). Use `--scale 1` during QA iterations for speed — `contact-sheet-guides.png` renders each card directly from the compiled vector SVG, so previews stay sharp even at 1×:
+Always run a QA pass **first** with `--guides` and `--contact-sheet` (and `--avatar <path>` if the user provided their profile photo). Use `--scale 1` during QA iterations for speed — `contact-sheet-guides.jpg` renders each card directly from the compiled vector SVG into a compact ~250–350 KB JPEG:
 
 ```bash
 bannergen pack ./profile.json \
@@ -117,18 +119,21 @@ bannergen render \
   --json
 ```
 
-### 5. Inspect Warnings & Review Contact Sheet Visually
+### 5. Inspect Warnings & Selective Visual Review
 
 1. Check the `warnings` array in the JSON output for every preset:
    - `EXCEEDS_SAFE_AREA`
    - `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE`
+   - `SLOT_OVERLAP` (two foreground text/asset slots colliding)
    - `TEXT_TRUNCATED`
    - `LOW_RES_ASSET`
    - `FONT_RESOLVE_WARNING`
-2. Open **only** `./dist/qa/contact-sheet-guides.png` (using your image reading / vision tool — do not also open every individual preset PNG) and run through [references/cover-qa-checklist.md](references/cover-qa-checklist.md):
-   - Confirm no text or logo sits under red avatar occlusion zones or outside the cyan `SAFE AREA` dashed box.
-   - Verify YouTube content stays cleanly inside the centered `1546×423` mobile/all-devices safe band.
-   - Verify hierarchy, line breaks, visual balance, and contrast.
+2. **Decide whether to open images:**
+   - **Built-in templates with `warnings: []`:** You can proceed straight to Step 6 without opening images (unless the user explicitly requested a visual check).
+   - **Custom templates, layout edits, or any remaining warnings:** Open **only** `./dist/qa/contact-sheet-guides.jpg` (at most 1–2 contact sheets per turn when comparing multiple variants — never open individual preset PNGs in parallel) and run through [references/cover-qa-checklist.md](references/cover-qa-checklist.md):
+     - Confirm no text or logo sits under red avatar occlusion zones or outside the cyan `SAFE AREA` dashed box.
+     - Verify YouTube content stays cleanly inside the centered `1546×423` mobile/all-devices safe band.
+     - Verify hierarchy, line breaks, visual balance, and contrast.
 3. If anything fails or feels cramped, batch all copy/layout/override fixes together and re-run Step 4 until clean.
 
 ### 6. Export Clean Finals (HiDPI `@2x` Defaults)

@@ -23,6 +23,16 @@ fn node_true_abs_bbox(node: &Node) -> Option<Rect> {
             let bb = g.abs_bounding_box();
             Some(Rect::new(bb.x(), bb.y(), bb.width(), bb.height()))
         }
+        Node::Text(t) => {
+            // Use flattened glyph outline bbox (real ink bounds) transformed into canvas coords,
+            // rather than em-box font metrics, so normal line leading doesn't trigger false SLOT_OVERLAP.
+            let bb = t
+                .flattened()
+                .bounding_box()
+                .transform(t.abs_transform())
+                .unwrap_or_else(|| t.abs_bounding_box());
+            Some(Rect::new(bb.x(), bb.y(), bb.width(), bb.height()))
+        }
         other => {
             let bb = other.abs_bounding_box();
             Some(Rect::new(bb.x(), bb.y(), bb.width(), bb.height()))
@@ -99,6 +109,43 @@ pub fn check_geometry(
                         ),
                     });
                 }
+            }
+        }
+    }
+
+    // Detect unintended collisions between distinct foreground slots (e.g. 2-line headline
+    // colliding with subheadline or logo in custom templates).
+    let slot_rects: Vec<(&TrackedSlot, Rect)> = tracked_slots
+        .iter()
+        .filter_map(|t| {
+            let r = *bboxes.get(&t.node_id)?;
+            if r.width > 0.0 && r.height > 0.0 {
+                Some((t, r))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    for i in 0..slot_rects.len() {
+        for j in (i + 1)..slot_rects.len() {
+            let (a, ra) = slot_rects[i];
+            let (b, rb) = slot_rects[j];
+            if a.node_id == b.node_id {
+                continue;
+            }
+            if let Some(inter) = ra.intersection(&rb)
+                && inter.width > 3.0
+                && inter.height > 3.0
+            {
+                warnings.push(RenderWarning {
+                    code: "SLOT_OVERLAP".into(),
+                    slot: Some(a.slot_name.clone()),
+                    message: format!(
+                        "Slot '{}' overlaps slot '{}' by ~{:.0}x{:.0}px",
+                        a.slot_name, b.slot_name, inter.width, inter.height
+                    ),
+                });
             }
         }
     }

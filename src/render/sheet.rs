@@ -11,7 +11,8 @@ use resvg::usvg::{Options, Tree};
 use crate::fonts::build_usvg_fontdb;
 use crate::render::{
     DEFAULT_DPI, RenderOptions, RenderReport, apply_gradient_anti_banding_dither,
-    downsample_pixmap_linear, encode_png_with_dpi, unpremultiply_rgba,
+    downsample_pixmap_linear, encode_jpeg_high_quality, encode_png_with_dpi, rgba_to_rgb,
+    unpremultiply_rgba,
 };
 
 pub struct ContactSheetItem {
@@ -404,10 +405,23 @@ pub fn generate_contact_sheet_with_options(
         img
     };
 
-    let bytes = encode_png_with_dpi(&rgba, DEFAULT_DPI * sheet_scale)?;
+    let ext = out_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let bytes = match ext.as_str() {
+        "jpg" | "jpeg" => {
+            let rgb = rgba_to_rgb(&rgba);
+            encode_jpeg_high_quality(&rgb, 85)?
+        }
+        _ => encode_png_with_dpi(&rgba, DEFAULT_DPI * sheet_scale)?,
+    };
+
     fs::write(out_path, bytes).with_context(|| {
         format!(
-            "Failed to write contact sheet PNG to {}",
+            "Failed to write contact sheet image to {}",
             out_path.display()
         )
     })?;

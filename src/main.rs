@@ -114,7 +114,7 @@ enum Commands {
         #[arg(long)]
         guides: bool,
 
-        /// Generate a single PNG contact sheet showing all rendered covers side-by-side
+        /// Generate a compact JPEG contact sheet showing all rendered covers side-by-side
         #[arg(long)]
         contact_sheet: bool,
 
@@ -164,7 +164,7 @@ enum Commands {
         #[arg(long)]
         guides: bool,
 
-        /// Generate a single PNG contact sheet showing all rendered covers
+        /// Generate a compact JPEG contact sheet showing all rendered covers
         #[arg(long)]
         contact_sheet: bool,
 
@@ -732,9 +732,9 @@ fn main() -> Result<()> {
 
             let sheet_path = if contact_sheet && !sheet_items.is_empty() {
                 let sheet_name = if guides {
-                    "contact-sheet-guides.png"
+                    "contact-sheet-guides.jpg"
                 } else {
-                    "contact-sheet.png"
+                    "contact-sheet.jpg"
                 };
                 let p = out.join(sheet_name);
                 let sheet_opts = RenderOptions {
@@ -900,9 +900,9 @@ fn main() -> Result<()> {
 
             let sheet_path = if contact_sheet && !sheet_items.is_empty() {
                 let sheet_name = if guides {
-                    "contact-sheet-guides.png"
+                    "contact-sheet-guides.jpg"
                 } else {
-                    "contact-sheet.png"
+                    "contact-sheet.jpg"
                 };
                 let p = out.join(sheet_name);
                 let sheet_opts = RenderOptions {

@@ -10,9 +10,9 @@ Generates consistent profile cover banners across X, LinkedIn, YouTube, Facebook
 - **10 social profile cover presets** with exact dimensions, responsive viewport crops (e.g. YouTube TV / Desktop / Tablet / Mobile), and desktop/mobile avatar occlusion zones.
 - **Parametrizable SVG templates** (`data-brand-*`, `data-slot`, `data-asset-slot`, `data-brand-asset`, `data-if` with `!` negation, `data-region="background|content"`).
 - **Real text shaping & auto-fit** via `cosmic-text` (`rustybuzz` + `swash`) with word wrapping, min/max auto-shrinking, and ellipsis truncation warnings.
-- **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`).
+- **Exact geometric collision inspection** via `usvg::Tree` bounding boxes (`EXCEEDS_SAFE_AREA`, `OVERLAPS_AVATAR_DESKTOP`, `OVERLAPS_AVATAR_MOBILE`, `SLOT_OVERLAP`).
 - **Named Brand Kit themes (`light` / `dark` / custom)** overriding colors and logos per theme (`--theme light` or per-preset in `profile.json`).
-- **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (single PNG grid rasterizing each card directly from vector SVG with warning badges).
+- **Visual QA suite:** `--guides` + `--avatar` overlays and `--contact-sheet` (compact 1600px JPEG grid rasterizing each card directly from vector SVG with warning badges).
 - **Crisp HiDPI rasterization:** `--scale 2` (`@2x` Retina export with PNG `pHYs` DPI metadata), automatic linear-space Mitchell-Netravali supersampling (`--supersample`), Lanczos3 pre-downsampling for large raster assets, pixel-snapped region transforms, and monotonic anti-banding dithering on dark gradients.
 - **Google Fonts auto-fetch & local cache:** set `"google": true` on any `typography` entry in `brand.json`, pre-sync via `bannergen fonts sync`, or run fully offline with `--offline` / `BANNERGEN_OFFLINE=1`.
 - **Parallel multi-platform rendering** (`bannergen pack`) with `rayon` and `--json` output across all commands.

@@ -287,13 +287,19 @@ fn contact_sheet_renders_valid_png() {
         .unwrap();
         items.push(item.unwrap());
     }
-    let grid_path = dir.path().join("contact-sheet-4.png");
+    let grid_path = dir.path().join("contact-sheet-4.jpg");
     generate_contact_sheet(&brand.kit.name, &items, false, &grid_path).unwrap();
     let (gw, gh) = image::image_dimensions(&grid_path).unwrap();
     assert_eq!(gw, 1600);
     assert!(
         gh < 1200,
         "4-preset 2-column contact sheet should stay compact (<1200px tall), got {gw}x{gh}"
+    );
+    let jpg_bytes = std::fs::read(&grid_path).unwrap();
+    assert_eq!(
+        &jpg_bytes[0..3],
+        &[0xFF, 0xD8, 0xFF],
+        "expected JPEG header for .jpg contact sheet"
     );
 }
 
@@ -757,5 +763,49 @@ fn large_raster_asset_is_pre_downsampled_without_false_low_res_warning() {
         "expected pre-downsampled asset (<1000px), got {}x{}",
         embedded.width(),
         embedded.height()
+    );
+}
+
+#[test]
+fn geometry_inspector_catches_slot_to_slot_overlap() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let preset = get_preset("x-header").unwrap();
+    let dir = tempdir().unwrap();
+
+    // Two foreground text slots placed at the exact same y coordinate so they overlap
+    let overlapping_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <g data-region="background">
+        <rect x="0" y="0" width="1200" height="360" data-brand-fill="background" fill="#020617" />
+      </g>
+      <g data-region="content">
+        <text x="60" y="160" font-size="56" data-slot="headline" data-font="heading"
+          data-max-width="700" data-max-lines="1" data-brand-fill="text" fill="#F8FAFC">Colliding Headline</text>
+        <text x="80" y="160" font-size="28" data-slot="subheadline" data-font="body"
+          data-max-width="700" data-max-lines="1" data-brand-fill="textMuted" fill="#94A3B8">Overlapping Subheadline</text>
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("overlap.svg");
+    std::fs::write(&svg_path, overlapping_svg).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &RenderData {
+            offline: true,
+            ..RenderData::default()
+        },
+        &[OutputFormat::Svg],
+        dir.path(),
+        Some("overlap-out"),
+    )
+    .unwrap();
+
+    assert!(
+        report.warnings.iter().any(|w| w.code == "SLOT_OVERLAP"),
+        "expected SLOT_OVERLAP warning, got: {:?}",
+        report.warnings
     );
 }
