@@ -262,6 +262,39 @@ fn contact_sheet_renders_valid_png() {
     let (w2, h2) = image::image_dimensions(&sheet_2x_path).unwrap();
     assert_eq!(w2, 3200);
     assert_eq!(h2, h * 2);
+
+    // 4+ presets switch to compact 2-column grid so height stays vision-friendly
+    for id in ["linkedin-personal", "youtube-channel"] {
+        let preset = get_preset(id).unwrap();
+        let (_report, item) = render_banner_with_options(
+            &brand,
+            &tpl,
+            &preset,
+            &RenderData {
+                offline: true,
+                ..RenderData::default()
+            },
+            &[OutputFormat::Png],
+            dir.path(),
+            None,
+            RenderOptions {
+                scale: 1.0,
+                supersample: Some(1),
+                dither: false,
+            },
+            true,
+        )
+        .unwrap();
+        items.push(item.unwrap());
+    }
+    let grid_path = dir.path().join("contact-sheet-4.png");
+    generate_contact_sheet(&brand.kit.name, &items, false, &grid_path).unwrap();
+    let (gw, gh) = image::image_dimensions(&grid_path).unwrap();
+    assert_eq!(gw, 1600);
+    assert!(
+        gh < 1200,
+        "4-preset 2-column contact sheet should stay compact (<1200px tall), got {gw}x{gh}"
+    );
 }
 
 #[test]

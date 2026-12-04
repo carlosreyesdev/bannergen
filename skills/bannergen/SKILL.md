@@ -23,6 +23,13 @@ cargo install --path .
 
 All commands support `--json` for structured machine-readable output. Output paths (`--out`) resolve against the current working directory (`cwd`); asset/font paths declared inside `brand.json` or `profile.json` resolve relative to that JSON/YAML file's directory.
 
+## Context & Token Hygiene (Avoid Auto-Compaction)
+
+- **NEVER `read`, `cat`, or `grep` compiled `.svg` files in `./dist/`** — they embed full base64 PNGs (`data-backdrop-blur`, raster photos, `--avatar`) that can dump tens or hundreds of thousands of tokens into context in one turn. Only inspect/edit *source* templates under `./templates/<id>/template.svg`.
+- **Inspect only `contact-sheet-guides.png` during QA** — do NOT open every individual preset PNG in parallel; the contact sheet already renders all covers cleanly in a compact 1600px vector grid.
+- **Load references on demand** — only read `aesthetics.md` if the user lacks brand direction, and `svg-template-spec.md` only when authoring a custom template.
+- **Prefer concise CLI discovery** — use plain-text `bannergen presets list` (~600 B vs 8 KB `--json`), inspect only the specific preset/template you need, and run `bannergen schema ...` only if validation fails.
+
 ## End-to-End Agent Workflow
 
 Follow this 6-step loop whenever generating profile covers for a user or brand:
@@ -37,11 +44,7 @@ Ask 2–3 quick questions (role/goal, target platforms, dark vs light & bold vs 
 
 Then validate and sync fonts:
 
-- Inspect the exact schema on demand:
-  ```bash
-  bannergen schema brand
-  ```
-- Create or update `brand.json` (or `.yaml`). See [references/brand-kit-spec.md](references/brand-kit-spec.md) for color token mapping, WCAG contrast targets, `themes` (`light`/`dark`), `typography.display`, `style: "italic"`, and `"google": true` font setup.
+- Create or update `brand.json` (or `.yaml`). Consult [references/brand-kit-spec.md](references/brand-kit-spec.md) if you need token mapping details (or `bannergen schema brand` only if validation fails).
 - Validate the brand kit (and any named themes):
   ```bash
   bannergen brand validate ./brand.json --json
@@ -56,12 +59,12 @@ Fix any `errors` (missing files, invalid colors) and address low-contrast `warni
 
 ### 2. Inspect Presets and Templates
 
-Discover exact platform dimensions, safe areas, and available templates:
+List presets and templates concisely (plain text avoids dumping 8+ KB of unused preset geometry into context), then inspect only what you will use:
 
 ```bash
-bannergen presets list --json
-bannergen templates list --json
-bannergen templates inspect personal-brand --json
+bannergen presets list
+bannergen templates list
+bannergen templates inspect personal-brand
 ```
 
 Built-in templates:
@@ -122,11 +125,11 @@ bannergen render \
    - `TEXT_TRUNCATED`
    - `LOW_RES_ASSET`
    - `FONT_RESOLVE_WARNING`
-2. Open `./dist/qa/contact-sheet-guides.png` (using your image reading / vision tool) and run through [references/cover-qa-checklist.md](references/cover-qa-checklist.md):
+2. Open **only** `./dist/qa/contact-sheet-guides.png` (using your image reading / vision tool — do not also open every individual preset PNG) and run through [references/cover-qa-checklist.md](references/cover-qa-checklist.md):
    - Confirm no text or logo sits under red avatar occlusion zones or outside the cyan `SAFE AREA` dashed box.
    - Verify YouTube content stays cleanly inside the centered `1546×423` mobile/all-devices safe band.
    - Verify hierarchy, line breaks, visual balance, and contrast.
-3. If anything fails or feels cramped, tighten copy, tweak `overrides`, adjust template geometry, and re-run Step 4 until clean.
+3. If anything fails or feels cramped, batch all copy/layout/override fixes together and re-run Step 4 until clean.
 
 ### 6. Export Clean Finals (HiDPI `@2x` Defaults)
 
@@ -172,7 +175,7 @@ bannergen render \
 | `--supersample <1..=4>` / `"supersample"` | auto | Omit to use smart auto (`2×` linear-space Mitchell-Netravali SSAA when `scale < 2`, `1×` at `@2x`). Pass `--supersample 2` with `--scale 1` if strict 1× dimensions are required, or `--supersample 1` for fastest drafts. |
 | `--no-dither` / `"dither": false` | dither ON | Keep enabled (default) to suppress 8-bit banding on dark gradients without touching flat solids or procedural grain. |
 
-Report the generated file paths, final pixel dimensions (`width×height`), and any relevant notes clearly to the user.
+Report the generated file paths, final pixel dimensions (`width×height`), and any relevant notes clearly to the user. (Once Step 5 QA passed with zero warnings, you do not need to re-open all individual final PNGs or compiled `.svg` files.)
 
 ## References
 

@@ -738,7 +738,9 @@ fn main() -> Result<()> {
                 };
                 let p = out.join(sheet_name);
                 let sheet_opts = RenderOptions {
-                    scale: render_opts.scale.clamp(1.0, 2.0),
+                    // Keep contact sheet at 1600px logical width (vector-rasterized with SSAA)
+                    // so multi-preset QA previews stay crisp yet compact for vision models.
+                    scale: 1.0,
                     supersample: render_opts.supersample,
                     dither: render_opts.dither,
                 };
@@ -903,13 +905,10 @@ fn main() -> Result<()> {
                     "contact-sheet.png"
                 };
                 let p = out.join(sheet_name);
-                let max_scale = reports
-                    .iter()
-                    .map(|r| r.scale)
-                    .fold(1.0f32, f32::max)
-                    .clamp(1.0, 2.0);
                 let sheet_opts = RenderOptions {
-                    scale: max_scale,
+                    // Keep contact sheet at 1600px logical width (vector-rasterized with SSAA)
+                    // so multi-preset QA previews stay crisp yet compact for vision models.
+                    scale: 1.0,
                     supersample,
                     dither: !no_dither,
                 };

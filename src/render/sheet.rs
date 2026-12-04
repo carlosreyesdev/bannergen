@@ -65,17 +65,25 @@ pub fn generate_contact_sheet_with_options(
 
     let opts = opts.validated()?;
     let sheet_w: f32 = 1600.0;
-    let pad_x: f32 = 48.0;
-    let card_w: f32 = sheet_w - pad_x * 2.0;
-    let img_pad: f32 = 24.0;
+    let two_col = items.len() >= 4;
+    let pad_x: f32 = if two_col { 36.0 } else { 48.0 };
+    let col_gap: f32 = 24.0;
+    let card_w: f32 = if two_col {
+        ((sheet_w - pad_x * 2.0 - col_gap) * 0.5).floor()
+    } else {
+        sheet_w - pad_x * 2.0
+    };
+    let img_pad: f32 = if two_col { 16.0 } else { 24.0 };
+    let card_header_h: f32 = if two_col { 62.0 } else { 54.0 };
     let max_img_w: f32 = card_w - img_pad * 2.0;
-    let max_img_h: f32 = 440.0;
-    let card_gap: f32 = 28.0;
-    let header_h: f32 = 96.0;
+    let max_img_h: f32 = if two_col { 290.0 } else { 380.0 };
+    let card_gap: f32 = if two_col { 22.0 } else { 28.0 };
+    let header_h: f32 = 92.0;
 
     let total_warnings: usize = items.iter().map(|i| i.report.warnings.len()).sum();
 
     struct CardLayout {
+        x: f32,
         y: f32,
         card_h: f32,
         img_x: f32,
@@ -87,34 +95,74 @@ pub fn generate_contact_sheet_with_options(
     let mut cursor_y = header_h + 24.0;
     let mut layouts = Vec::with_capacity(items.len());
 
-    for item in items {
-        let rw = item.logical_width.max(1) as f32;
-        let rh = item.logical_height.max(1) as f32;
-        let card_scale = (max_img_w / rw).min(max_img_h / rh).min(1.4);
-        let img_w = (rw * card_scale).round().max(1.0);
-        let img_h = (rh * card_scale).round().max(1.0);
-        let warn_lines = item.report.warnings.len().min(3) as f32;
-        let warn_h = if warn_lines > 0.0 {
-            14.0 + warn_lines * 20.0
-        } else {
-            0.0
-        };
-        let card_h = 54.0 + img_h + img_pad + warn_h;
-        let img_x = (pad_x + (card_w - img_w) * 0.5).round();
-        let img_y = (cursor_y + 54.0).round();
+    if two_col {
+        for chunk in items.chunks(2) {
+            let mut row_h: f32 = 0.0;
+            let mut row_dims = Vec::with_capacity(chunk.len());
+            for item in chunk {
+                let rw = item.logical_width.max(1) as f32;
+                let rh = item.logical_height.max(1) as f32;
+                let card_scale = (max_img_w / rw).min(max_img_h / rh).min(1.4);
+                let img_w = (rw * card_scale).round().max(1.0);
+                let img_h = (rh * card_scale).round().max(1.0);
+                let warn_lines = item.report.warnings.len().min(3) as f32;
+                let warn_h = if warn_lines > 0.0 {
+                    12.0 + warn_lines * 18.0
+                } else {
+                    0.0
+                };
+                let card_h = card_header_h + img_h + img_pad + warn_h;
+                row_h = row_h.max(card_h);
+                row_dims.push((img_w, img_h));
+            }
 
-        layouts.push(CardLayout {
-            y: cursor_y,
-            card_h,
-            img_x,
-            img_y,
-            img_w,
-            img_h,
-        });
-        cursor_y += card_h + card_gap;
+            for (col, (img_w, img_h)) in row_dims.into_iter().enumerate() {
+                let card_x = pad_x + (col as f32) * (card_w + col_gap);
+                let img_x = (card_x + (card_w - img_w) * 0.5).round();
+                let img_y = (cursor_y + card_header_h).round();
+                layouts.push(CardLayout {
+                    x: card_x,
+                    y: cursor_y,
+                    card_h: row_h,
+                    img_x,
+                    img_y,
+                    img_w,
+                    img_h,
+                });
+            }
+            cursor_y += row_h + card_gap;
+        }
+    } else {
+        for item in items {
+            let rw = item.logical_width.max(1) as f32;
+            let rh = item.logical_height.max(1) as f32;
+            let card_scale = (max_img_w / rw).min(max_img_h / rh).min(1.4);
+            let img_w = (rw * card_scale).round().max(1.0);
+            let img_h = (rh * card_scale).round().max(1.0);
+            let warn_lines = item.report.warnings.len().min(3) as f32;
+            let warn_h = if warn_lines > 0.0 {
+                14.0 + warn_lines * 20.0
+            } else {
+                0.0
+            };
+            let card_h = card_header_h + img_h + img_pad + warn_h;
+            let img_x = (pad_x + (card_w - img_w) * 0.5).round();
+            let img_y = (cursor_y + card_header_h).round();
+
+            layouts.push(CardLayout {
+                x: pad_x,
+                y: cursor_y,
+                card_h,
+                img_x,
+                img_y,
+                img_w,
+                img_h,
+            });
+            cursor_y += card_h + card_gap;
+        }
     }
 
-    let sheet_h = (cursor_y + 24.0).ceil() as u32;
+    let sheet_h = (cursor_y + 20.0).ceil() as u32;
     let mut svg = String::with_capacity(items.len() * 2048 + 4096);
 
     svg.push_str(&format!(
@@ -122,8 +170,8 @@ pub fn generate_contact_sheet_with_options(
   <rect x="0" y="0" width="{w}" height="{sheet_h}" fill="#090D16" />
   <rect x="0" y="0" width="{w}" height="{header_h}" fill="#0F172A" />
   <line x1="0" y1="{header_h}" x2="{w}" y2="{header_h}" stroke="#1E293B" stroke-width="2" />
-  <text x="{pad_x}" y="44" font-family="Noto Sans" font-weight="700" font-size="26" fill="#F8FAFC">bannergen · {brand}</text>
-  <text x="{pad_x}" y="72" font-family="Fira Code, Noto Sans" font-size="14" fill="#94A3B8">{count} profile cover{plural} · {mode}</text>
+  <text x="{pad_x}" y="42" font-family="Noto Sans" font-weight="700" font-size="25" fill="#F8FAFC">bannergen · {brand}</text>
+  <text x="{pad_x}" y="69" font-family="Fira Code, Noto Sans" font-size="14" fill="#94A3B8">{count} profile cover{plural} · {mode}</text>
 "##,
         w = sheet_w as u32,
         brand = xml_escape(brand_name),
@@ -153,8 +201,8 @@ pub fn generate_contact_sheet_with_options(
     let pill_w = (pill_text.len() as f32 * 9.5 + 32.0).max(160.0);
     let pill_x = (sheet_w - pad_x - pill_w).round();
     svg.push_str(&format!(
-        r##"  <rect x="{pill_x:.1}" y="30" width="{pill_w:.1}" height="34" rx="17" fill="{pill_bg}" stroke="{pill_stroke}" stroke-width="1.5" />
-  <text x="{tx:.1}" y="52" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="13" fill="{pill_fg}">{pill_text}</text>
+        r##"  <rect x="{pill_x:.1}" y="28" width="{pill_w:.1}" height="34" rx="17" fill="{pill_bg}" stroke="{pill_stroke}" stroke-width="1.5" />
+  <text x="{tx:.1}" y="50" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="13" fill="{pill_fg}">{pill_text}</text>
 "##,
         tx = pill_x + pill_w * 0.5,
     ));
@@ -183,32 +231,60 @@ pub fn generate_contact_sheet_with_options(
         } else {
             ("#78350F", "#FDE68A", format!("{} WARN", r.warnings.len()))
         };
-        let badge_w: f32 = 86.0;
-        let badge_x = (pad_x + card_w - 20.0 - badge_w).round();
+        let badge_w: f32 = 82.0;
+        let badge_x = (lay.x + card_w - 18.0 - badge_w).round();
 
-        svg.push_str(&format!(
-            r##"  <rect x="{pad_x}" y="{y:.1}" width="{card_w}" height="{ch:.1}" rx="14" fill="#111827" stroke="#1F2937" stroke-width="1.5" />
+        if two_col {
+            svg.push_str(&format!(
+                r##"  <rect x="{cx:.1}" y="{y:.1}" width="{card_w:.1}" height="{ch:.1}" rx="12" fill="#111827" stroke="#1F2937" stroke-width="1.5" />
+  <text x="{lx:.1}" y="{ly:.1}" font-family="Noto Sans" font-weight="700" font-size="17" fill="#F8FAFC">{preset}</text>
+  <text x="{lx:.1}" y="{my:.1}" font-family="Fira Code, Noto Sans" font-size="12" fill="#94A3B8">{meta}</text>
+  <rect x="{badge_x:.1}" y="{by:.1}" width="{badge_w}" height="22" rx="11" fill="{badge_bg}" />
+  <text x="{btx:.1}" y="{bty:.1}" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="11" fill="{badge_fg}">{badge_txt}</text>
+  <rect x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" fill="#020617" stroke="#334155" stroke-width="1.5" />
+"##,
+                cx = lay.x,
+                y = lay.y,
+                ch = lay.card_h,
+                lx = lay.x + 18.0,
+                ly = lay.y + 27.0,
+                my = lay.y + 47.0,
+                preset = xml_escape(&r.preset),
+                meta = xml_escape(&meta),
+                by = lay.y + 13.0,
+                btx = badge_x + badge_w * 0.5,
+                bty = lay.y + 28.0,
+                ix = lay.img_x,
+                iy = lay.img_y,
+                iw = lay.img_w,
+                ih = lay.img_h,
+            ));
+        } else {
+            svg.push_str(&format!(
+                r##"  <rect x="{cx:.1}" y="{y:.1}" width="{card_w:.1}" height="{ch:.1}" rx="14" fill="#111827" stroke="#1F2937" stroke-width="1.5" />
   <text x="{lx:.1}" y="{ly:.1}" font-family="Noto Sans" font-weight="700" font-size="19" fill="#F8FAFC">{preset}</text>
   <text x="{mx:.1}" y="{ly:.1}" font-family="Fira Code, Noto Sans" font-size="13" fill="#94A3B8">{meta}</text>
   <rect x="{badge_x:.1}" y="{by:.1}" width="{badge_w}" height="24" rx="12" fill="{badge_bg}" />
   <text x="{btx:.1}" y="{bty:.1}" text-anchor="middle" font-family="Fira Code, Noto Sans" font-weight="700" font-size="12" fill="{badge_fg}">{badge_txt}</text>
   <rect x="{ix:.1}" y="{iy:.1}" width="{iw:.1}" height="{ih:.1}" fill="#020617" stroke="#334155" stroke-width="1.5" />
 "##,
-            y = lay.y,
-            ch = lay.card_h,
-            lx = pad_x + 24.0,
-            ly = lay.y + 34.0,
-            mx = pad_x + 250.0,
-            preset = xml_escape(&r.preset),
-            meta = xml_escape(&meta),
-            by = lay.y + 16.0,
-            btx = badge_x + badge_w * 0.5,
-            bty = lay.y + 32.0,
-            ix = lay.img_x,
-            iy = lay.img_y,
-            iw = lay.img_w,
-            ih = lay.img_h,
-        ));
+                cx = lay.x,
+                y = lay.y,
+                ch = lay.card_h,
+                lx = lay.x + 24.0,
+                ly = lay.y + 34.0,
+                mx = lay.x + 250.0,
+                preset = xml_escape(&r.preset),
+                meta = xml_escape(&meta),
+                by = lay.y + 16.0,
+                btx = badge_x + badge_w * 0.5,
+                bty = lay.y + 32.0,
+                ix = lay.img_x,
+                iy = lay.img_y,
+                iw = lay.img_w,
+                ih = lay.img_h,
+            ));
+        }
 
         // Only embed raster <image> in chrome SVG if no vector SVG was provided
         if item.compiled_svg.is_none()
@@ -225,18 +301,24 @@ pub fn generate_contact_sheet_with_options(
             ));
         }
 
+        let max_warn_chars = if two_col { 86 } else { 140 };
+        let warn_step = if two_col { 18.0 } else { 20.0 };
+        let warn_size = if two_col { 11 } else { 12 };
         for (wi, warn) in r.warnings.iter().take(3).enumerate() {
-            let wy = lay.img_y + lay.img_h + 24.0 + (wi as f32 * 20.0);
+            let wy = lay.img_y + lay.img_h + 20.0 + (wi as f32 * warn_step);
             let msg = format!("[{}] {}", warn.code, warn.message);
-            let truncated_msg = if msg.chars().count() > 140 {
-                format!("{}…", msg.chars().take(139).collect::<String>())
+            let truncated_msg = if msg.chars().count() > max_warn_chars {
+                format!(
+                    "{}…",
+                    msg.chars().take(max_warn_chars - 1).collect::<String>()
+                )
             } else {
                 msg
             };
             svg.push_str(&format!(
-                r##"  <text x="{wx:.1}" y="{wy:.1}" font-family="Fira Code, Noto Sans" font-size="12" fill="#FBBF24">{text}</text>
+                r##"  <text x="{wx:.1}" y="{wy:.1}" font-family="Fira Code, Noto Sans" font-size="{warn_size}" fill="#FBBF24">{text}</text>
 "##,
-                wx = pad_x + 24.0,
+                wx = lay.x + if two_col { 18.0 } else { 24.0 },
                 text = xml_escape(&truncated_msg),
             ));
         }
