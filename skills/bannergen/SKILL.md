@@ -27,15 +27,21 @@ All commands support `--json` for structured machine-readable output. Output pat
 
 Follow this 6-step loop whenever generating profile covers for a user or brand:
 
-### 1. Ingest Brand Guidelines → `brand.json`
+### 1. Discover Direction or Ingest Brand Guidelines → `brand.json`
 
+**Case A — User already has brand guidelines or tokens:**
 Read any brand manual, style guide, Tailwind/CSS variables, Figma tokens, website, or prompt notes supplied by the user.
+
+**Case B — User has no Brand Kit or visual direction yet (guided defaults):**
+Ask 2–3 quick questions (role/goal, target platforms, dark vs light & bold vs restrained vibe), then consult [references/aesthetics.md](references/aesthetics.md) to propose 2–3 concrete aesthetic directions (e.g., *Minimalism*, *Modernism / Swiss*, *Neo-Brutalism*, *Glassmorphism*, *Vaporwave*, *Retro-Terminal*) with ready-to-use palettes and Google Fonts pairings. Once the user picks a direction (or asks for your best default), materialize it into `brand.json`.
+
+Then validate and sync fonts:
 
 - Inspect the exact schema on demand:
   ```bash
   bannergen schema brand
   ```
-- Create or update `brand.json` (or `.yaml`). See [references/brand-kit-spec.md](references/brand-kit-spec.md) for color token mapping, WCAG contrast targets, `themes` (`light`/`dark`), and `"google": true` font setup.
+- Create or update `brand.json` (or `.yaml`). See [references/brand-kit-spec.md](references/brand-kit-spec.md) for color token mapping, WCAG contrast targets, `themes` (`light`/`dark`), `typography.display`, `style: "italic"`, and `"google": true` font setup.
 - Validate the brand kit (and any named themes):
   ```bash
   bannergen brand validate ./brand.json --json
@@ -64,7 +70,7 @@ Built-in templates:
 - `creator-spotlight`: Launch/promotion cover (eyebrow badge, announcement headline, hook, directional CTA, showcase card).
 - `minimal-editorial`: Centered Swiss typographic cover with architectural frame lines and optional brand mark (great for GitHub profile READMEs).
 
-If none of the built-in templates matches the requested aesthetic or layout, create a custom parametrizable template in `./templates/<custom-id>/` (`template.svg` + `template.json`) following [references/svg-template-spec.md](references/svg-template-spec.md).
+If the user wants a distinct aesthetic (e.g. Neo-Brutalism, Glassmorphism, Vaporwave, Swiss Modernism, Skeuomorphism, Retro-Terminal) or custom layout, create a custom parametrizable template in `./templates/<custom-id>/` (`template.svg` + `template.json`) following [references/svg-template-spec.md](references/svg-template-spec.md) and the SVG recipes in [references/aesthetics.md](references/aesthetics.md).
 
 ### 3. Draft Cover Copy & `profile.json`
 
@@ -149,5 +155,6 @@ Report the generated file paths and any relevant notes clearly to the user.
 ## References
 
 - [references/brand-kit-spec.md](references/brand-kit-spec.md) — Converting brand manuals & design tokens into `brand.json`, themes, and fonts.
-- [references/svg-template-spec.md](references/svg-template-spec.md) — Authoring custom parametrizable SVG templates compatible with `bannergen`.
+- [references/svg-template-spec.md](references/svg-template-spec.md) — Authoring custom parametrizable SVG templates (including `data-backdrop-blur`, `data-noise`, filter tokens, and expressive typography).
+- [references/aesthetics.md](references/aesthetics.md) — Art direction playbook & starter defaults for 8 aesthetics (Minimalism, Modernism/Swiss, Brutalism, Vaporwave, Glassmorphism, Neumorphism/Claymorphism, Skeuomorphism, Retro-Terminal).
 - [references/cover-qa-checklist.md](references/cover-qa-checklist.md) — Platform safe-zone rules, warning codes, and visual QA review checklist.

@@ -20,15 +20,19 @@ Any extra brand colors can be stored under `colors.extra` (e.g. `"coral": "#FB71
 
 ## Typography
 
-Each role (`heading`, `body`, optional `mono`) supports:
+Each role (optional `display`, `heading`, `body`, optional `mono`) supports `"family"`, `"file"`, `"weight"`, `"style"` (`"normal"` | `"italic"`), and `"google"`:
 
 ```json
 "typography": {
+  "display": { "family": "Playfair Display", "weight": 700, "style": "italic", "google": true },
   "heading": { "family": "Space Grotesk", "weight": 700, "google": true },
   "body": { "family": "Inter", "weight": 400, "google": true },
   "mono": { "family": "JetBrains Mono", "weight": 400, "google": true }
 }
 ```
+
+- `display` is optional (templates requesting `data-font="display"` fall back to `heading` when omitted).
+- `"style": "italic"` downloads the italic face (`:ital,wght@1,{weight}`) when `"google": true`, shapes text with italic metrics in `cosmic-text`, and emits `font-style="italic"` in SVG.
 
 Resolution order:
 1. Local `.ttf`/`.otf` path in `"file"` (resolved relative to `brand.json`).
@@ -39,13 +43,14 @@ Pass `--offline` (or set `BANNERGEN_OFFLINE=1`) to forbid network fetches.
 
 ## Assets & Named Themes (`light` / `dark`)
 
-Store brand logos/marks under `assets` (paths resolved relative to `brand.json`):
+Store brand logos, marks, or reusable background textures under `assets` (paths resolved relative to `brand.json`):
 
 ```json
 "assets": {
   "logoLight": "./assets/logo-light.svg",
   "logoDark": "./assets/logo-dark.svg",
-  "mark": "./assets/mark.svg"
+  "mark": "./assets/mark.svg",
+  "bgTexture": "./assets/paper-grain.png"
 },
 "themes": {
   "light": {

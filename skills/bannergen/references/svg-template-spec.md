@@ -30,6 +30,8 @@ Divide every template into two top-level `<g>` regions inside a clean `1200×360
 - `data-brand-fill="<token>"` → sets `fill` from `brand.colors` (e.g. `background`, `surface`, `primary`, `secondary`, `accent`, `text`, `textMuted`, or `extra` keys).
 - `data-brand-stroke="<token>"` → sets `stroke`.
 - `data-brand-stop-color="<token>"` → sets `stop-color` inside `<linearGradient>` / `<radialGradient>` `<stop>` elements.
+- `data-brand-flood-color="<token>"` → sets `flood-color` inside `<feDropShadow>` / `<feFlood>` SVG filter primitives.
+- `data-brand-lighting-color="<token>"` → sets `lighting-color` inside `<feDiffuseLighting>` / `<feSpecularLighting>` SVG filter primitives.
 
 ### Conditionals
 - `data-if="<key>"` → keeps the element only when slot/asset `<key>` is present and non-empty.
@@ -37,18 +39,40 @@ Divide every template into two top-level `<g>` regions inside a clean `1200×360
 
 ### Text Slots (on `<text>` elements)
 - `data-slot="<slot_id>"` — binds text content from `--set <slot_id>=...`, `profile.json` slots, or `template.json` default.
-- `data-font="heading|body|mono"` — selects font family & weight from `brand.typography`.
-- `data-max-width="<px>"` — wrapping width in template coordinates.
+- `data-font="display|heading|body|mono"` — selects font family, weight, and style from `brand.typography` (`display` falls back to `heading` if unset).
+- `data-text-transform="uppercase|lowercase|capitalize"` — transforms slot text **before** layout so line wrapping and auto-fit measure exact widths.
+- `data-max-width="<px>"` — wrapping width in template coordinates (honors standard SVG `letter-spacing` in `px`/unitless or `em`).
 - `data-max-lines="<n>"` — maximum wrapped lines before auto-fit or ellipsis truncation.
 - `data-fit="shrink|truncate|none"` — `shrink` binary-searches font size down to `data-min-size` to fit within `data-max-lines`; `truncate` clips with `…`.
 - `data-min-size="<px>"` — minimum allowed font size when `data-fit="shrink"`.
 - `data-line-height="<multiplier>"` — line-height ratio (default `1.2`).
+- Standard SVG `font-style="italic"` and `paint-order="stroke"` (for outlined display text) are preserved and supported.
 
 ### Asset Slots (on `<image>` elements)
 - `data-asset-slot="<slot_id>"` — embeds user-provided asset (`--asset <slot_id>=path` or `profile.json` `assets`).
-- `data-brand-asset="<asset_key>"` — embeds asset from `brand.assets` (e.g. `logoLight`, `mark`).
+- `data-brand-asset="<asset_key>"` — embeds asset from `brand.assets` (e.g. `logoLight`, `mark`, `bgTexture`).
 - `data-fit="cover|contain|stretch"` — maps to SVG `preserveAspectRatio` (`xMidYMid slice` / `xMidYMid meet` / `none`).
 - `data-radius="<px>"` — auto-generates a rounded `<clipPath>` in `<defs>`.
+- **Background assets:** `<image>` slots placed inside `<g data-region="background">` render full-bleed without triggering `EXCEEDS_SAFE_AREA` or `OVERLAPS_AVATAR_*` warnings (while still checking `LOW_RES_ASSET`).
+
+### Surface & Raster Effects (on SVG shape elements)
+- `data-backdrop-blur="<px>"` — renders **true frosted-glass backdrop blur** behind any shape (`<rect>`, `<circle>`, `<ellipse>`, `<path>`, `<polygon>`). `bannergen` rasterizes `<g data-region="background">` once, applies a fast 3-pass Gaussian-approximating blur scaled to the preset, clips it to the element's exact geometry, and embeds it behind the element (works in PNG, WebP, JPG, and exported SVG across all aspect ratios).
+- `data-backdrop-saturate="<factor>"` — optional saturation multiplier (`0.0..3.0`, default `1.0`; e.g. `1.25–1.4` for vivid macOS/iOS glass) used alongside `data-backdrop-blur`.
+- `data-noise="<0.0..1.0>"` — adds deterministic monochrome film grain / tactile paper texture clipped to the element's exact `SourceAlpha` (preserves `rx`/`ry` rounded corners). Works both on dedicated overlay shapes (no `fill`) and combined on filled/glass shapes.
+- `data-noise-frequency="<f>"` (default `0.75`) and `data-noise-seed="<int>"` (default `2`) — tune grain coarseness and deterministic seed.
+
+Example frosted glass card combining backdrop blur, saturation, and subtle grain:
+
+```xml
+<rect
+  x="60" y="42" width="680" height="276" rx="24"
+  data-backdrop-blur="18"
+  data-backdrop-saturate="1.35"
+  data-noise="0.04"
+  fill="#FFFFFF" fill-opacity="0.12"
+  stroke="#FFFFFF" stroke-opacity="0.30" stroke-width="1.5"
+/>
+```
 
 ## Minimal Starter Skeleton
 
@@ -90,4 +114,6 @@ Divide every template into two top-level `<g>` regions inside a clean `1200×360
 - Do **not** use `<foreignObject>` or CSS Flexbox (`resvg` renders pure SVG 1.1/2).
 - Keep all `<g data-region="content">` elements strictly inside `contentBox` (`x: 40..1160`, `y: 30..330`) so `bannergen` never triggers `EXCEEDS_SAFE_AREA`.
 - Give every `<defs>` id a unique template prefix (e.g. `my-bg-grad`) to avoid collisions.
+- When authoring custom `<filter>` effects (`feDropShadow`, `feGaussianBlur`), expand filter bounds (`x="-25%" y="-25%" width="150%" height="150%"`) so `resvg` does not clip glows or soft shadows, and avoid huge blur radii on full-canvas layers (`2560×1440` YouTube renders stay snappy with moderate radii).
+- Place `data-backdrop-blur` shapes directly inside `<g data-region="content">` (or un-transformed `<g data-if="...">` wrappers) so the inverse canvas projection aligns pixel-for-pixel with `<g data-region="background">`.
 - Keep default placeholder colors and text inside the SVG so the file still previews cleanly in Figma or a browser.
