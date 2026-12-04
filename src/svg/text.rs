@@ -1,4 +1,6 @@
-use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Weight, Wrap};
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight, Wrap};
+
+use crate::brand::FontStyle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FitMode {
@@ -17,11 +19,79 @@ impl FitMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum LetterSpacingSpec {
+    #[default]
+    None,
+    Px(f32),
+    Em(f32),
+}
+
+impl LetterSpacingSpec {
+    pub fn parse(raw: Option<&str>) -> Self {
+        let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Self::None;
+        };
+        if s.eq_ignore_ascii_case("normal") {
+            return Self::None;
+        }
+        if let Some(em_str) = s.strip_suffix("em") {
+            return em_str
+                .trim()
+                .parse::<f32>()
+                .map(Self::Em)
+                .unwrap_or(Self::None);
+        }
+        let px_str = s.strip_suffix("px").unwrap_or(s).trim();
+        px_str
+            .parse::<f32>()
+            .map(Self::Px)
+            .unwrap_or(Self::None)
+    }
+
+    pub fn to_em(self, font_size: f32) -> Option<f32> {
+        match self {
+            Self::None => None,
+            Self::Px(px) if px.abs() > f32::EPSILON => Some(px / font_size.max(1.0)),
+            Self::Em(em) if em.abs() > f32::EPSILON => Some(em),
+            _ => None,
+        }
+    }
+}
+
+pub fn apply_text_transform(text: &str, transform: Option<&str>) -> String {
+    match transform.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("uppercase") => text.to_uppercase(),
+        Some("lowercase") => text.to_lowercase(),
+        Some("capitalize") => {
+            let mut out = String::with_capacity(text.len());
+            let mut start_of_word = true;
+            for ch in text.chars() {
+                if ch.is_whitespace() {
+                    start_of_word = true;
+                    out.push(ch);
+                } else if start_of_word {
+                    for upper in ch.to_uppercase() {
+                        out.push(upper);
+                    }
+                    start_of_word = false;
+                } else {
+                    out.push(ch);
+                }
+            }
+            out
+        }
+        _ => text.to_string(),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TextLayoutRequest {
     pub text: String,
     pub font_family: String,
     pub weight: u16,
+    pub style: FontStyle,
+    pub letter_spacing: LetterSpacingSpec,
     pub initial_size: f32,
     pub min_size: f32,
     pub max_width: f32,
@@ -39,11 +109,14 @@ pub struct TextLayoutResult {
     pub shrunk: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shape_lines(
     font_system: &mut FontSystem,
     text: &str,
     font_family: &str,
     weight: u16,
+    style: FontStyle,
+    letter_spacing: LetterSpacingSpec,
     font_size: f32,
     line_height_multiplier: f32,
     max_width: f32,
@@ -53,9 +126,17 @@ fn shape_lines(
     buffer.set_size(font_system, Some(max_width.max(10.0)), None);
     buffer.set_wrap(font_system, Wrap::WordOrGlyph);
 
-    let attrs = Attrs::new()
+    let cosmic_style = match style {
+        FontStyle::Normal => Style::Normal,
+        FontStyle::Italic => Style::Italic,
+    };
+    let mut attrs = Attrs::new()
         .family(Family::Name(font_family))
-        .weight(Weight(weight));
+        .weight(Weight(weight))
+        .style(cosmic_style);
+    if let Some(ls_em) = letter_spacing.to_em(font_size) {
+        attrs = attrs.letter_spacing(ls_em);
+    }
     buffer.set_text(font_system, text, &attrs, Shaping::Advanced);
     buffer.shape_until_scroll(font_system, false);
 
@@ -90,11 +171,14 @@ fn fits_within(shaped: &[(String, f32)], max_lines: usize, max_width: f32) -> bo
     shaped.len() <= max_lines && shaped.iter().all(|(_, w)| *w <= max_width + 1.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn truncate_with_ellipsis(
     font_system: &mut FontSystem,
     line: &str,
     font_family: &str,
     weight: u16,
+    style: FontStyle,
+    letter_spacing: LetterSpacingSpec,
     font_size: f32,
     line_height_multiplier: f32,
     max_width: f32,
@@ -112,6 +196,8 @@ fn truncate_with_ellipsis(
             &candidate,
             font_family,
             weight,
+            style,
+            letter_spacing,
             font_size,
             line_height_multiplier,
             max_width,
@@ -143,6 +229,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
         trimmed,
         &req.font_family,
         req.weight,
+        req.style,
+        req.letter_spacing,
         chosen_size,
         req.line_height_multiplier,
         req.max_width,
@@ -158,6 +246,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
             trimmed,
             &req.font_family,
             req.weight,
+            req.style,
+            req.letter_spacing,
             min_size,
             req.line_height_multiplier,
             req.max_width,
@@ -170,6 +260,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
                 trimmed,
                 &req.font_family,
                 req.weight,
+                req.style,
+                req.letter_spacing,
                 mid,
                 req.line_height_multiplier,
                 req.max_width,
@@ -200,6 +292,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
                 last,
                 &req.font_family,
                 req.weight,
+                req.style,
+                req.letter_spacing,
                 chosen_size,
                 req.line_height_multiplier,
                 req.max_width,
@@ -212,6 +306,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
             &lines[0],
             &req.font_family,
             req.weight,
+            req.style,
+            req.letter_spacing,
             chosen_size,
             req.line_height_multiplier,
             req.max_width,
@@ -223,6 +319,8 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
                 &lines[0],
                 &req.font_family,
                 req.weight,
+                req.style,
+                req.letter_spacing,
                 chosen_size,
                 req.line_height_multiplier,
                 req.max_width,
@@ -236,5 +334,51 @@ pub fn layout_text(font_system: &mut FontSystem, req: &TextLayoutRequest) -> Tex
         line_height: chosen_size * req.line_height_multiplier,
         truncated,
         shrunk,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_letter_spacing_units_and_converts_to_em() {
+        assert_eq!(LetterSpacingSpec::parse(None), LetterSpacingSpec::None);
+        assert_eq!(
+            LetterSpacingSpec::parse(Some("normal")),
+            LetterSpacingSpec::None
+        );
+        assert_eq!(
+            LetterSpacingSpec::parse(Some("4")),
+            LetterSpacingSpec::Px(4.0)
+        );
+        assert_eq!(
+            LetterSpacingSpec::parse(Some("6px")),
+            LetterSpacingSpec::Px(6.0)
+        );
+        assert_eq!(
+            LetterSpacingSpec::parse(Some("0.15em")),
+            LetterSpacingSpec::Em(0.15)
+        );
+
+        assert!((LetterSpacingSpec::Px(8.0).to_em(32.0).unwrap() - 0.25).abs() < 1e-5);
+        assert!((LetterSpacingSpec::Em(0.2).to_em(32.0).unwrap() - 0.2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn transforms_text_modes_correctly() {
+        assert_eq!(
+            apply_text_transform("hello world", Some("uppercase")),
+            "HELLO WORLD"
+        );
+        assert_eq!(
+            apply_text_transform("HELLO WORLD", Some("lowercase")),
+            "hello world"
+        );
+        assert_eq!(
+            apply_text_transform("design engineering · rust", Some("capitalize")),
+            "Design Engineering · Rust"
+        );
+        assert_eq!(apply_text_transform("As Is", None), "As Is");
     }
 }

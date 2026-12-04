@@ -101,6 +101,8 @@ impl BrandColors {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BrandTypography {
+    #[serde(default)]
+    pub display: Option<FontSpec>,
     #[serde(default = "default_heading_font")]
     pub heading: FontSpec,
     #[serde(default = "default_body_font")]
@@ -112,6 +114,7 @@ pub struct BrandTypography {
 impl Default for BrandTypography {
     fn default() -> Self {
         Self {
+            display: None,
             heading: default_heading_font(),
             body: default_body_font(),
             mono: default_mono_font(),
@@ -124,6 +127,7 @@ fn default_heading_font() -> FontSpec {
         family: "Noto Sans".to_string(),
         file: None,
         weight: Some(700),
+        style: FontStyle::Normal,
         google: false,
     }
 }
@@ -133,6 +137,7 @@ fn default_body_font() -> FontSpec {
         family: "Noto Sans".to_string(),
         file: None,
         weight: Some(400),
+        style: FontStyle::Normal,
         google: false,
     }
 }
@@ -142,8 +147,26 @@ fn default_mono_font() -> Option<FontSpec> {
         family: "Fira Code".to_string(),
         file: None,
         weight: Some(400),
+        style: FontStyle::Normal,
         google: false,
     })
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FontStyle {
+    #[default]
+    Normal,
+    Italic,
+}
+
+impl FontStyle {
+    pub fn as_svg_attr(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Italic => "italic",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -153,6 +176,8 @@ pub struct FontSpec {
     pub file: Option<PathBuf>,
     #[serde(default)]
     pub weight: Option<u16>,
+    #[serde(default)]
+    pub style: FontStyle,
     /// When true and no local `file` is set, auto-download & cache the TTF from Google Fonts
     #[serde(default)]
     pub google: bool,
@@ -309,17 +334,21 @@ impl LoadedBrand {
             .map(|p| self.resolve_path(p))
     }
 
+    pub fn typography_roles(&self) -> [(&'static str, Option<&FontSpec>); 4] {
+        [
+            ("display", self.kit.typography.display.as_ref()),
+            ("heading", Some(&self.kit.typography.heading)),
+            ("body", Some(&self.kit.typography.body)),
+            ("mono", self.kit.typography.mono.as_ref()),
+        ]
+    }
+
     pub fn font_files(&self) -> Vec<PathBuf> {
         let mut files = Vec::new();
-        for spec in [
-            Some(&self.kit.typography.heading),
-            Some(&self.kit.typography.body),
-            self.kit.typography.mono.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if let Some(file) = &spec.file {
+        for (_, spec) in self.typography_roles() {
+            if let Some(spec) = spec
+                && let Some(file) = &spec.file
+            {
                 files.push(self.resolve_path(file));
             }
         }
@@ -328,6 +357,12 @@ impl LoadedBrand {
 
     pub fn font_for_role(&self, role: &str) -> &FontSpec {
         match role {
+            "display" => self
+                .kit
+                .typography
+                .display
+                .as_ref()
+                .unwrap_or(&self.kit.typography.heading),
             "heading" => &self.kit.typography.heading,
             "mono" => self
                 .kit
@@ -350,11 +385,7 @@ impl LoadedBrand {
             }
         }
 
-        for (role, spec) in [
-            ("heading", Some(&self.kit.typography.heading)),
-            ("body", Some(&self.kit.typography.body)),
-            ("mono", self.kit.typography.mono.as_ref()),
-        ] {
+        for (role, spec) in self.typography_roles() {
             if let Some(spec) = spec
                 && let Some(file) = &spec.file
             {

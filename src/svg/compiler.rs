@@ -7,12 +7,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use xmltree::{Element, EmitterConfig, XMLNode};
 
-use crate::brand::LoadedBrand;
+use crate::brand::{FontStyle, LoadedBrand};
 use crate::fonts::{build_cosmic_font_system, resolve_brand_fonts};
 use crate::presets::{Preset, Rect};
 use crate::svg::assets::load_asset_as_data_uri;
 use crate::svg::guides::append_guides_overlay;
-use crate::svg::text::{FitMode, TextLayoutRequest, layout_text};
+use crate::svg::text::{
+    FitMode, LetterSpacingSpec, TextLayoutRequest, apply_text_transform, layout_text,
+};
 use crate::templates::LoadedTemplate;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -92,7 +94,7 @@ impl<'a> CompileCtx<'a> {
         }
     }
 
-    fn process_element(&mut self, el: &mut Element) -> Result<bool> {
+    fn process_element(&mut self, el: &mut Element, in_background: bool) -> Result<bool> {
         // 1. Conditional visibility via data-if (supports "key" or "!key")
         if let Some(cond_expr) = el.attributes.get("data-if").cloned()
             && !self.evaluate_condition(&cond_expr)
@@ -113,8 +115,19 @@ impl<'a> CompileCtx<'a> {
             el.attributes
                 .insert("stop-color".to_string(), self.brand.resolve_color(&token));
         }
+        if let Some(token) = el.attributes.get("data-brand-flood-color").cloned() {
+            el.attributes
+                .insert("flood-color".to_string(), self.brand.resolve_color(&token));
+        }
+        if let Some(token) = el.attributes.get("data-brand-lighting-color").cloned() {
+            el.attributes.insert(
+                "lighting-color".to_string(),
+                self.brand.resolve_color(&token),
+            );
+        }
 
         // 3. Region layout transforms (background full-bleed vs content anchored inside preset safe_area)
+        let mut child_in_background = in_background;
         if let Some(region) = el.attributes.get("data-region").cloned() {
             let vb = self.template.manifest.view_box;
             let tpl_w = vb[2].max(1.0);
@@ -124,6 +137,7 @@ impl<'a> CompileCtx<'a> {
 
             match region.as_str() {
                 "background" => {
+                    child_in_background = true;
                     // Uniform cover scaling preserves aspect ratio of circles, dots, and diagonals.
                     let scale = (pw / tpl_w).max(ph / tpl_h);
                     let scaled_w = tpl_w * scale;
@@ -134,6 +148,7 @@ impl<'a> CompileCtx<'a> {
                     prepend_transform(el, &transform);
                 }
                 "content" => {
+                    child_in_background = false;
                     let cbox = self
                         .template
                         .manifest
@@ -156,20 +171,20 @@ impl<'a> CompileCtx<'a> {
         if el.name == "text"
             && let Some(slot_id) = el.attributes.get("data-slot").cloned()
         {
-            self.compile_text_slot(el, &slot_id);
+            self.compile_text_slot(el, &slot_id, child_in_background);
         }
 
         // 5. Image / brand asset slot embedding
         if el.name == "image" {
             if let Some(slot_id) = el.attributes.get("data-asset-slot").cloned() {
                 if let Some(path) = self.data.assets.get(&slot_id).cloned() {
-                    self.compile_image_slot(el, &slot_id, &path)?;
+                    self.compile_image_slot(el, &slot_id, &path, child_in_background)?;
                 } else {
                     return Ok(false);
                 }
             } else if let Some(brand_key) = el.attributes.get("data-brand-asset").cloned() {
                 if let Some(path) = self.brand.resolve_asset(&brand_key) {
-                    self.compile_image_slot(el, &brand_key, &path)?;
+                    self.compile_image_slot(el, &brand_key, &path, child_in_background)?;
                 } else {
                     return Ok(false);
                 }
@@ -182,7 +197,7 @@ impl<'a> CompileCtx<'a> {
         for node in children {
             match node {
                 XMLNode::Element(mut child) => {
-                    if self.process_element(&mut child)? {
+                    if self.process_element(&mut child, child_in_background)? {
                         next_children.push(XMLNode::Element(child));
                     }
                 }
@@ -197,13 +212,18 @@ impl<'a> CompileCtx<'a> {
         Ok(true)
     }
 
-    fn compile_text_slot(&mut self, el: &mut Element, slot_id: &str) {
+    fn compile_text_slot(&mut self, el: &mut Element, slot_id: &str, in_background: bool) {
         let fallback_text = extract_plain_text(el);
-        let text = self
+        let raw_text = self
             .resolve_text_slot(slot_id)
             .unwrap_or(fallback_text)
             .trim()
             .to_string();
+
+        let text = apply_text_transform(
+            &raw_text,
+            el.attributes.get("data-text-transform").map(String::as_str),
+        );
 
         if text.is_empty() {
             el.children.clear();
@@ -217,9 +237,22 @@ impl<'a> CompileCtx<'a> {
             .unwrap_or("body");
         let font_spec = self.brand.font_for_role(font_role);
         let font_family = font_spec.family.clone();
-        let weight = font_spec
-            .weight
-            .unwrap_or(if font_role == "heading" { 700 } else { 400 });
+        let weight = font_spec.weight.unwrap_or(match font_role {
+            "display" | "heading" => 700,
+            _ => 400,
+        });
+        let svg_italic = el
+            .attributes
+            .get("font-style")
+            .map(|s| s.eq_ignore_ascii_case("italic") || s.eq_ignore_ascii_case("oblique"))
+            .unwrap_or(false);
+        let font_style = if svg_italic || font_spec.style == FontStyle::Italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        };
+        let letter_spacing =
+            LetterSpacingSpec::parse(el.attributes.get("letter-spacing").map(String::as_str));
 
         let initial_size: f32 = el
             .attributes
@@ -252,6 +285,8 @@ impl<'a> CompileCtx<'a> {
             text,
             font_family: font_family.clone(),
             weight,
+            style: font_style,
+            letter_spacing,
             initial_size,
             min_size,
             max_width,
@@ -274,15 +309,21 @@ impl<'a> CompileCtx<'a> {
 
         let node_id = format!("slot-{slot_id}");
         el.attributes.insert("id".into(), node_id.clone());
-        self.tracked_slots.push(TrackedSlot {
-            node_id,
-            slot_name: slot_id.to_string(),
-        });
+        if !in_background {
+            self.tracked_slots.push(TrackedSlot {
+                node_id,
+                slot_name: slot_id.to_string(),
+            });
+        }
 
         el.attributes
             .insert("font-family".into(), format!("{font_family}, Noto Sans"));
         el.attributes
             .insert("font-weight".into(), weight.to_string());
+        if font_style == FontStyle::Italic {
+            el.attributes
+                .insert("font-style".into(), "italic".to_string());
+        }
         el.attributes
             .insert("font-size".into(), format!("{:.1}", result.font_size));
 
@@ -306,7 +347,13 @@ impl<'a> CompileCtx<'a> {
         }
     }
 
-    fn compile_image_slot(&mut self, el: &mut Element, slot_id: &str, path: &Path) -> Result<()> {
+    fn compile_image_slot(
+        &mut self,
+        el: &mut Element,
+        slot_id: &str,
+        path: &Path,
+        in_background: bool,
+    ) -> Result<()> {
         let embedded = load_asset_as_data_uri(path)
             .with_context(|| format!("Failed to embed asset for slot '{slot_id}'"))?;
 
@@ -393,10 +440,12 @@ impl<'a> CompileCtx<'a> {
 
         let node_id = format!("slot-asset-{slot_id}");
         el.attributes.insert("id".into(), node_id.clone());
-        self.tracked_slots.push(TrackedSlot {
-            node_id,
-            slot_name: slot_id.to_string(),
-        });
+        if !in_background {
+            self.tracked_slots.push(TrackedSlot {
+                node_id,
+                slot_name: slot_id.to_string(),
+            });
+        }
 
         Ok(())
     }
@@ -473,7 +522,7 @@ pub fn compile_svg(
         clip_counter: 0,
     };
 
-    ctx.process_element(&mut root)?;
+    ctx.process_element(&mut root, false)?;
 
     if !ctx.generated_defs.is_empty() {
         if let Some(defs) = root.get_mut_child("defs") {

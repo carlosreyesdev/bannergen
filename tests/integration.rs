@@ -293,3 +293,177 @@ fn offline_google_font_degrades_gracefully_with_warning() {
         report.warnings
     );
 }
+
+#[test]
+fn filter_brand_color_tokens_resolve_in_defs_and_themes() {
+    let base = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let light = base.with_theme(Some("light")).unwrap();
+    let preset = get_preset("x-header").unwrap();
+    let dir = tempdir().unwrap();
+
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <defs>
+        <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="4" stdDeviation="6" data-brand-flood-color="accent" flood-color="#000000" flood-opacity="0.7" />
+        </filter>
+        <filter id="lit">
+          <feDiffuseLighting surfaceScale="2" data-brand-lighting-color="primary" lighting-color="#ffffff">
+            <feDistantLight azimuth="45" elevation="55" />
+          </feDiffuseLighting>
+        </filter>
+      </defs>
+      <g data-region="background">
+        <rect x="0" y="0" width="1200" height="360" data-brand-fill="background" fill="#000" />
+      </g>
+      <g data-region="content">
+        <rect x="100" y="80" width="400" height="120" rx="12" filter="url(#glow)" data-brand-fill="surface" fill="#111" />
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("filters.svg");
+    std::fs::write(&svg_path, svg).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+
+    let report = render_banner(
+        &light,
+        &tpl,
+        &preset,
+        &RenderData::default(),
+        &[OutputFormat::Svg, OutputFormat::Png],
+        dir.path(),
+        Some("filters-light"),
+    )
+    .unwrap();
+
+    let compiled = std::fs::read_to_string(&report.outputs[0]).unwrap();
+    assert!(compiled.contains(&format!("flood-color=\"{}\"", light.kit.colors.accent)));
+    assert!(compiled.contains(&format!("lighting-color=\"{}\"", light.kit.colors.primary)));
+    assert!(!compiled.contains("data-brand-flood-color"));
+    assert!(!compiled.contains("data-brand-lighting-color"));
+}
+
+#[test]
+fn typography_display_italic_text_transform_and_letter_spacing_work() {
+    let dir = tempdir().unwrap();
+    let brand_path = dir.path().join("brand.json");
+    std::fs::write(
+        &brand_path,
+        r##"{
+          "name": "Editorial Test",
+          "colors": {
+            "primary": "#0F172A",
+            "secondary": "#1E293B",
+            "accent": "#F43F5E",
+            "background": "#020617",
+            "surface": "#0F172A",
+            "text": "#F8FAFC",
+            "textMuted": "#94A3B8"
+          },
+          "typography": {
+            "display": { "family": "Noto Sans", "weight": 700, "style": "italic" },
+            "heading": { "family": "Noto Sans", "weight": 700 },
+            "body": { "family": "Noto Sans", "weight": 400 }
+          }
+        }"##,
+    )
+    .unwrap();
+
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <g data-region="background">
+        <rect x="0" y="0" width="1200" height="360" data-brand-fill="background" fill="#020617" />
+      </g>
+      <g data-region="content">
+        <text x="60" y="120" font-size="64" letter-spacing="10"
+          data-slot="headline" data-font="display" data-text-transform="uppercase"
+          data-max-width="520" data-max-lines="1" data-fit="shrink" data-min-size="16"
+          data-brand-fill="text" fill="#F8FAFC">future synth wave</text>
+        <text x="60" y="210" font-size="24" font-style="italic"
+          data-slot="subheadline" data-font="body" data-text-transform="capitalize"
+          data-max-width="700" data-max-lines="1"
+          data-brand-fill="textMuted" fill="#94A3B8">design systems for everyone</text>
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("typo.svg");
+    std::fs::write(&svg_path, svg).unwrap();
+
+    let brand = LoadedBrand::load(&brand_path).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+    let preset = get_preset("x-header").unwrap();
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &RenderData::default(),
+        &[OutputFormat::Svg, OutputFormat::Png],
+        dir.path(),
+        Some("typo-out"),
+    )
+    .unwrap();
+
+    let compiled = std::fs::read_to_string(&report.outputs[0]).unwrap();
+    assert!(compiled.contains("FUTURE SYNTH WAVE"));
+    assert!(compiled.contains("Design Systems For Everyone"));
+    assert!(compiled.contains("font-style=\"italic\""));
+    assert!(!compiled.contains("data-text-transform"));
+
+    // Wide letter-spacing (10px) on a 520px max-width must shrink the 64px headline
+    assert!(
+        !compiled.contains("font-size=\"64.0\""),
+        "expected headline with letter-spacing=10 to shrink below 64px, got:\n{compiled}"
+    );
+    assert!(
+        report.warnings.is_empty(),
+        "unexpected warnings: {:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn background_asset_slots_do_not_trigger_safe_area_or_avatar_warnings() {
+    let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
+    let preset = get_preset("x-header").unwrap();
+    let dir = tempdir().unwrap();
+
+    // Generate a 1500x500 PNG texture
+    let tex_path = dir.path().join("bg-texture.png");
+    let img = image::RgbaImage::from_pixel(1500, 500, image::Rgba([20, 30, 50, 255]));
+    img.save(&tex_path).unwrap();
+
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+      <g data-region="background">
+        <image x="0" y="0" width="1200" height="360" data-asset-slot="bg" data-fit="cover" />
+      </g>
+      <g data-region="content">
+        <text x="80" y="180" font-size="48" data-slot="headline" data-font="heading"
+          data-max-width="900" data-max-lines="1" data-brand-fill="text" fill="#F8FAFC">Clean Foreground</text>
+      </g>
+    </svg>"##;
+
+    let svg_path = dir.path().join("bg-asset.svg");
+    std::fs::write(&svg_path, svg).unwrap();
+    let tpl = load_template(svg_path.to_str().unwrap()).unwrap();
+
+    let data = RenderData {
+        assets: BTreeMap::from([("bg".into(), tex_path)]),
+        ..RenderData::default()
+    };
+
+    let report = render_banner(
+        &brand,
+        &tpl,
+        &preset,
+        &data,
+        &[OutputFormat::Png, OutputFormat::Svg],
+        dir.path(),
+        Some("bg-asset-out"),
+    )
+    .unwrap();
+
+    assert!(
+        report.warnings.is_empty(),
+        "background asset must not emit safe-area or avatar warnings, got: {:?}",
+        report.warnings
+    );
+}

@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::brand::LoadedBrand;
+use crate::brand::{FontStyle, LoadedBrand};
 
 pub const NOTO_SANS_REGULAR: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 pub const NOTO_SANS_BOLD: &[u8] = include_bytes!("../assets/fonts/NotoSans-Bold.ttf");
@@ -16,6 +16,8 @@ pub const FIRA_CODE_REGULAR: &[u8] = include_bytes!("../assets/fonts/FiraCode-Re
 pub struct FontSyncEntry {
     pub family: String,
     pub weight: u16,
+    #[serde(default)]
+    pub style: FontStyle,
     pub path: PathBuf,
     pub source: String,
 }
@@ -89,29 +91,50 @@ fn is_valid_sfnt(bytes: &[u8]) -> bool {
     )
 }
 
+pub fn build_google_fonts_css_url(family: &str, weight: u16, style: FontStyle) -> String {
+    let encoded = encode_google_family(family);
+    match style {
+        FontStyle::Normal => {
+            format!("https://fonts.googleapis.com/css2?family={encoded}:wght@{weight}&display=swap")
+        }
+        FontStyle::Italic => format!(
+            "https://fonts.googleapis.com/css2?family={encoded}:ital,wght@1,{weight}&display=swap"
+        ),
+    }
+}
+
+fn cache_filename(slug: &str, weight: u16, style: FontStyle) -> String {
+    match style {
+        FontStyle::Normal => format!("{slug}-{weight}.ttf"),
+        FontStyle::Italic => format!("{slug}-{weight}-italic.ttf"),
+    }
+}
+
 pub fn fetch_google_font_to_cache(
     family: &str,
     weight: u16,
+    style: FontStyle,
     offline: bool,
 ) -> Result<(PathBuf, bool)> {
     let cache_dir = font_cache_dir();
     let slug = slugify_family(family);
-    let target = cache_dir.join(format!("{slug}-{weight}.ttf"));
+    let target = cache_dir.join(cache_filename(&slug, weight, style));
 
     if target.exists() {
         return Ok((target, false));
     }
 
     if offline || is_offline_env() {
-        bail!("Offline mode enabled and font '{family}' ({weight}) is not in local cache");
+        bail!(
+            "Offline mode enabled and font '{family}' ({weight}, {}) is not in local cache",
+            style.as_svg_attr()
+        );
     }
 
     fs::create_dir_all(&cache_dir)
         .with_context(|| format!("Failed to create font cache dir {}", cache_dir.display()))?;
 
-    let encoded = encode_google_family(family);
-    let css_url =
-        format!("https://fonts.googleapis.com/css2?family={encoded}:wght@{weight}&display=swap");
+    let css_url = build_google_fonts_css_url(family, weight, style);
 
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
@@ -122,13 +145,21 @@ pub fn fetch_google_font_to_cache(
     let css = agent
         .get(&css_url)
         .call()
-        .with_context(|| format!("Failed to fetch Google Fonts CSS for '{family}' ({weight})"))?
+        .with_context(|| {
+            format!(
+                "Failed to fetch Google Fonts CSS for '{family}' ({weight}, {})",
+                style.as_svg_attr()
+            )
+        })?
         .body_mut()
         .read_to_string()
         .context("Failed to read Google Fonts CSS response")?;
 
     let font_url = extract_ttf_url_from_css(&css).with_context(|| {
-        format!("Google Fonts CSS for '{family}' (weight {weight}) did not contain a TTF/OTF URL")
+        format!(
+            "Google Fonts CSS for '{family}' (weight {weight}, {}) did not contain a TTF/OTF URL",
+            style.as_svg_attr()
+        )
     })?;
 
     let bytes = agent
@@ -145,7 +176,11 @@ pub fn fetch_google_font_to_cache(
         bail!("Downloaded payload from {font_url} is not a valid TTF/OTF font");
     }
 
-    let tmp_path = cache_dir.join(format!("{slug}-{weight}.tmp"));
+    let tmp_suffix = match style {
+        FontStyle::Normal => format!("{slug}-{weight}.tmp"),
+        FontStyle::Italic => format!("{slug}-{weight}-italic.tmp"),
+    };
+    let tmp_path = cache_dir.join(tmp_suffix);
     fs::write(&tmp_path, &bytes)
         .with_context(|| format!("Failed to write temp font file {}", tmp_path.display()))?;
     fs::rename(&tmp_path, &target)
@@ -154,19 +189,22 @@ pub fn fetch_google_font_to_cache(
     Ok((target, true))
 }
 
+fn default_weight_for_role(role: &str) -> u16 {
+    match role {
+        "display" | "heading" => 700,
+        _ => 400,
+    }
+}
+
 pub fn resolve_brand_fonts(brand: &LoadedBrand, offline: bool) -> (Vec<PathBuf>, Vec<String>) {
     let mut files = Vec::new();
     let mut warnings = Vec::new();
 
-    for (role, spec) in [
-        ("heading", Some(&brand.kit.typography.heading)),
-        ("body", Some(&brand.kit.typography.body)),
-        ("mono", brand.kit.typography.mono.as_ref()),
-    ] {
+    for (role, spec) in brand.typography_roles() {
         let Some(spec) = spec else { continue };
         let weight = spec
             .weight
-            .unwrap_or(if role == "heading" { 700 } else { 400 });
+            .unwrap_or_else(|| default_weight_for_role(role));
 
         if let Some(file) = &spec.file {
             let resolved = brand.resolve_path(file);
@@ -182,11 +220,12 @@ pub fn resolve_brand_fonts(brand: &LoadedBrand, offline: bool) -> (Vec<PathBuf>,
         }
 
         if spec.google {
-            match fetch_google_font_to_cache(&spec.family, weight, offline) {
+            match fetch_google_font_to_cache(&spec.family, weight, spec.style, offline) {
                 Ok((cached_path, _downloaded)) => files.push(cached_path),
                 Err(err) => warnings.push(format!(
-                    "Failed to resolve Google Font '{}' ({weight}) for '{role}': {err}",
-                    spec.family
+                    "Failed to resolve Google Font '{}' ({weight}, {}) for '{role}': {err}",
+                    spec.family,
+                    spec.style.as_svg_attr()
                 )),
             }
         }
@@ -200,15 +239,11 @@ pub fn sync_brand_fonts(brand: &LoadedBrand, offline: bool) -> FontSyncReport {
     let mut synced = Vec::new();
     let mut warnings = Vec::new();
 
-    for (role, spec) in [
-        ("heading", Some(&brand.kit.typography.heading)),
-        ("body", Some(&brand.kit.typography.body)),
-        ("mono", brand.kit.typography.mono.as_ref()),
-    ] {
+    for (role, spec) in brand.typography_roles() {
         let Some(spec) = spec else { continue };
         let weight = spec
             .weight
-            .unwrap_or(if role == "heading" { 700 } else { 400 });
+            .unwrap_or_else(|| default_weight_for_role(role));
 
         if let Some(file) = &spec.file {
             let resolved = brand.resolve_path(file);
@@ -216,6 +251,7 @@ pub fn sync_brand_fonts(brand: &LoadedBrand, offline: bool) -> FontSyncReport {
                 synced.push(FontSyncEntry {
                     family: spec.family.clone(),
                     weight,
+                    style: spec.style,
                     path: resolved,
                     source: "local".into(),
                 });
@@ -229,10 +265,11 @@ pub fn sync_brand_fonts(brand: &LoadedBrand, offline: bool) -> FontSyncReport {
         }
 
         if spec.google {
-            match fetch_google_font_to_cache(&spec.family, weight, offline) {
+            match fetch_google_font_to_cache(&spec.family, weight, spec.style, offline) {
                 Ok((path, downloaded)) => synced.push(FontSyncEntry {
                     family: spec.family.clone(),
                     weight,
+                    style: spec.style,
                     path,
                     source: if downloaded {
                         "google-downloaded".into()
@@ -241,8 +278,9 @@ pub fn sync_brand_fonts(brand: &LoadedBrand, offline: bool) -> FontSyncReport {
                     },
                 }),
                 Err(err) => warnings.push(format!(
-                    "Could not sync Google Font '{}' ({weight}) for '{role}': {err}",
-                    spec.family
+                    "Could not sync Google Font '{}' ({weight}, {}) for '{role}': {err}",
+                    spec.family,
+                    spec.style.as_svg_attr()
                 )),
             }
         }
@@ -317,5 +355,17 @@ mod tests {
         let url = extract_ttf_url_from_css(css).unwrap();
         assert!(url.ends_with(".ttf"));
         assert!(url.contains("fonts.gstatic.com"));
+    }
+
+    #[test]
+    fn builds_normal_and_italic_google_fonts_urls() {
+        assert_eq!(
+            build_google_fonts_css_url("Space Grotesk", 700, FontStyle::Normal),
+            "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&display=swap"
+        );
+        assert_eq!(
+            build_google_fonts_css_url("Playfair Display", 600, FontStyle::Italic),
+            "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,600&display=swap"
+        );
     }
 }
