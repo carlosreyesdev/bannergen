@@ -103,13 +103,21 @@ pub fn generate_contact_sheet(
     ));
 
     let (pill_bg, pill_stroke, pill_fg, pill_text) = if total_warnings == 0 {
-        ("#064E3B", "#10B981", "#A7F3D0", "ALL CHECKS PASSED".to_string())
+        (
+            "#064E3B",
+            "#10B981",
+            "#A7F3D0",
+            "ALL CHECKS PASSED".to_string(),
+        )
     } else {
         (
             "#78350F",
             "#F59E0B",
             "#FDE68A",
-            format!("{total_warnings} WARNING{}", if total_warnings == 1 { "" } else { "S" }),
+            format!(
+                "{total_warnings} WARNING{}",
+                if total_warnings == 1 { "" } else { "S" }
+            ),
         )
     };
     let pill_w = (pill_text.len() as f32 * 9.5 + 32.0).max(160.0);
@@ -129,10 +137,7 @@ pub fn generate_contact_sheet(
             .as_ref()
             .map(|t| format!(" · theme:{t}"))
             .unwrap_or_default();
-        let meta = format!(
-            "{}x{} · {}{}",
-            r.width, r.height, r.template, theme_tag
-        );
+        let meta = format!("{}x{} · {}{}", r.width, r.height, r.template, theme_tag);
 
         let (badge_bg, badge_fg, badge_txt) = if r.warnings.is_empty() {
             ("#064E3B", "#6EE7B7", "OK".to_string())
@@ -195,9 +200,12 @@ pub fn generate_contact_sheet(
     let mut pixmap = Pixmap::new(sheet_w as u32, sheet_h)
         .context("Failed to allocate contact sheet pixel buffer")?;
     resvg::render(&tree, Transform::default(), &mut pixmap.as_mut());
-    pixmap
-        .save_png(out_path)
-        .with_context(|| format!("Failed to write contact sheet PNG to {}", out_path.display()))?;
+    pixmap.save_png(out_path).with_context(|| {
+        format!(
+            "Failed to write contact sheet PNG to {}",
+            out_path.display()
+        )
+    })?;
 
     Ok(())
 }

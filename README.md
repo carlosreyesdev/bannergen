@@ -64,3 +64,20 @@ bannergen pack <profile.json|yaml> [--theme <name>] [--presets ...] [--guides] \
 
 - Output paths (`--out`) and `init` always resolve relative to the **current working directory (`cwd`)** where `bannergen` is executed.
 - Relative asset/font paths declared *inside* `brand.json` or `profile.json` resolve relative to that config file's directory, so you can invoke `bannergen` from anywhere without breaking asset references.
+
+## Agent Skill
+
+This repository includes an Agent Skill at `skills/bannergen/SKILL.md` (with specifications in `skills/bannergen/references/`) compatible with Claude Code, Codex, pi, and other Agent Skills-compatible agents.
+
+Install locally by symlinking into your agent skills directory:
+
+```bash
+mkdir -p ~/.agents/skills
+ln -s "$(pwd)/skills/bannergen" ~/.agents/skills/bannergen
+```
+
+Once connected, an agent can ingest brand manuals/tokens into `brand.json`, choose or author custom parametrizable SVG templates, run `--guides --contact-sheet` QA loops, and export final production covers across all platforms.
+
+## Releases
+
+Tagging `vX.Y.Z` triggers `.github/workflows/release.yml` to build and publish precompiled binaries (`linux-x86_64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`) with `SHA256SUMS.txt` to GitHub Releases.

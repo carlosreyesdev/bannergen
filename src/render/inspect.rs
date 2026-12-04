@@ -8,12 +8,8 @@ use crate::svg::compiler::{RenderWarning, TrackedSlot};
 fn node_true_abs_bbox(node: &Node) -> Option<Rect> {
     match node {
         Node::Image(img) => {
-            let local = resvg::usvg::Rect::from_xywh(
-                0.0,
-                0.0,
-                img.size().width(),
-                img.size().height(),
-            )?;
+            let local =
+                resvg::usvg::Rect::from_xywh(0.0, 0.0, img.size().width(), img.size().height())?;
             let bb = local.transform(img.abs_transform())?;
             Some(Rect::new(bb.x(), bb.y(), bb.width(), bb.height()))
         }

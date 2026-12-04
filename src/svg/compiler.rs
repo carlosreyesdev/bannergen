@@ -355,8 +355,16 @@ impl<'a> CompileCtx<'a> {
         {
             self.clip_counter += 1;
             let clip_id = format!("bannergen-clip-{slot_id}-{}", self.clip_counter);
-            let x = el.attributes.get("x").cloned().unwrap_or_else(|| "0".into());
-            let y = el.attributes.get("y").cloned().unwrap_or_else(|| "0".into());
+            let x = el
+                .attributes
+                .get("x")
+                .cloned()
+                .unwrap_or_else(|| "0".into());
+            let y = el
+                .attributes
+                .get("y")
+                .cloned()
+                .unwrap_or_else(|| "0".into());
             let width = el
                 .attributes
                 .get("width")
@@ -375,10 +383,8 @@ impl<'a> CompileCtx<'a> {
             rect.attributes.insert("y".into(), y);
             rect.attributes.insert("width".into(), width);
             rect.attributes.insert("height".into(), height);
-            rect.attributes
-                .insert("rx".into(), format!("{radius:.1}"));
-            rect.attributes
-                .insert("ry".into(), format!("{radius:.1}"));
+            rect.attributes.insert("rx".into(), format!("{radius:.1}"));
+            rect.attributes.insert("ry".into(), format!("{radius:.1}"));
             cp.children.push(XMLNode::Element(rect));
             self.generated_defs.push(cp);
             el.attributes
@@ -427,8 +433,12 @@ pub fn compile_svg(
     preset: &Preset,
     data: &RenderData,
 ) -> Result<CompiledSvg> {
-    let mut root = Element::parse(template.svg_source.as_bytes())
-        .with_context(|| format!("Failed to parse SVG for template '{}'", template.manifest.id))?;
+    let mut root = Element::parse(template.svg_source.as_bytes()).with_context(|| {
+        format!(
+            "Failed to parse SVG for template '{}'",
+            template.manifest.id
+        )
+    })?;
 
     root.attributes
         .insert("width".into(), preset.width.to_string());

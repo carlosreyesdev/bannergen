@@ -341,7 +341,9 @@ fn cmd_init(dir: &Path, force: bool, json: bool) -> Result<()> {
         for p in &skipped {
             println!("  skipped (exists): {}", p.display());
         }
-        println!("\nNext step:\n  bannergen pack ./profile.json --guides --contact-sheet --out ./dist");
+        println!(
+            "\nNext step:\n  bannergen pack ./profile.json --guides --contact-sheet --out ./dist"
+        );
     }
 
     Ok(())
@@ -404,9 +406,7 @@ fn main() -> Result<()> {
         Commands::Schema { target } => {
             let schema = match target {
                 SchemaTarget::Brand => serde_json::to_string_pretty(&schema_for!(BrandKit))?,
-                SchemaTarget::Profile => {
-                    serde_json::to_string_pretty(&schema_for!(ProfileConfig))?
-                }
+                SchemaTarget::Profile => serde_json::to_string_pretty(&schema_for!(ProfileConfig))?,
                 SchemaTarget::Template => {
                     serde_json::to_string_pretty(&schema_for!(TemplateManifest))?
                 }
@@ -430,7 +430,10 @@ fn main() -> Result<()> {
                     if report.valid {
                         println!("✓ Brand kit '{}'{} is valid", brand.kit.name, theme_label);
                     } else {
-                        println!("✗ Brand kit '{}'{} has errors:", brand.kit.name, theme_label);
+                        println!(
+                            "✗ Brand kit '{}'{} has errors:",
+                            brand.kit.name, theme_label
+                        );
                         for e in &report.errors {
                             println!("  error: {e}");
                         }
@@ -524,8 +527,9 @@ fn main() -> Result<()> {
                 }
             }
             PresetsAction::Inspect { id } => {
-                let preset = get_preset(&id)
-                    .with_context(|| format!("Unknown preset '{id}'. Run `bannergen presets list`."))?;
+                let preset = get_preset(&id).with_context(|| {
+                    format!("Unknown preset '{id}'. Run `bannergen presets list`.")
+                })?;
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&preset)?);
                 } else {
@@ -566,10 +570,7 @@ fn main() -> Result<()> {
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&summaries)?);
                 } else {
-                    println!(
-                        "{:<20} {:<9} {:<6} DESCRIPTION",
-                        "ID", "SOURCE", "SLOTS"
-                    );
+                    println!("{:<20} {:<9} {:<6} DESCRIPTION", "ID", "SOURCE", "SLOTS");
                     for s in summaries {
                         println!(
                             "{:<20} {:<9} {:<6} {}",
@@ -590,7 +591,11 @@ fn main() -> Result<()> {
                     println!("  {}\n", tpl.manifest.description);
                     println!("  Slots:");
                     for slot in &tpl.manifest.slots {
-                        let req = if slot.required { "required" } else { "optional" };
+                        let req = if slot.required {
+                            "required"
+                        } else {
+                            "optional"
+                        };
                         println!(
                             "    - {:<14} [{:?}, {}] {}",
                             slot.id, slot.kind, req, slot.description
@@ -639,8 +644,9 @@ fn main() -> Result<()> {
             let presets: Vec<_> = preset
                 .iter()
                 .map(|id| {
-                    get_preset(id)
-                        .with_context(|| format!("Unknown preset '{id}'. Run `bannergen presets list`."))
+                    get_preset(id).with_context(|| {
+                        format!("Unknown preset '{id}'. Run `bannergen presets list`.")
+                    })
                 })
                 .collect::<Result<Vec<_>>>()?;
 
@@ -737,8 +743,9 @@ fn main() -> Result<()> {
             let resolved_presets: Vec<_> = preset_ids
                 .iter()
                 .map(|id| {
-                    get_preset(id)
-                        .with_context(|| format!("Unknown preset '{id}'. Run `bannergen presets list`."))
+                    get_preset(id).with_context(|| {
+                        format!("Unknown preset '{id}'. Run `bannergen presets list`.")
+                    })
                 })
                 .collect::<Result<Vec<_>>>()?;
 

@@ -21,8 +21,7 @@ fn srgb_channel_to_linear(channel: f64) -> f64 {
 }
 
 pub fn parse_css_color(input: &str) -> Result<csscolorparser::Color> {
-    csscolorparser::parse(input)
-        .with_context(|| format!("Invalid CSS color value: '{input}'"))
+    csscolorparser::parse(input).with_context(|| format!("Invalid CSS color value: '{input}'"))
 }
 
 pub fn relative_luminance(color: &csscolorparser::Color) -> f64 {

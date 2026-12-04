@@ -13,7 +13,11 @@ use tempfile::tempdir;
 fn all_presets_have_safe_area_within_canvas() {
     for preset in all_presets() {
         let sa = preset.safe_area;
-        assert!(sa.x >= 0.0 && sa.y >= 0.0, "negative safe_area on {}", preset.id);
+        assert!(
+            sa.x >= 0.0 && sa.y >= 0.0,
+            "negative safe_area on {}",
+            preset.id
+        );
         assert!(
             sa.right() <= preset.width as f32 + 0.01 && sa.bottom() <= preset.height as f32 + 0.01,
             "safe_area exceeds canvas on {}",
@@ -27,7 +31,11 @@ fn example_brand_validates_with_good_contrast() {
     let brand = LoadedBrand::load(Path::new("examples/brand.json")).unwrap();
     let report = brand.validate();
     assert!(report.valid, "errors: {:?}", report.errors);
-    assert!(report.warnings.is_empty(), "warnings: {:?}", report.warnings);
+    assert!(
+        report.warnings.is_empty(),
+        "warnings: {:?}",
+        report.warnings
+    );
     assert!(report.contrast_checks.iter().all(|c| c.passes));
 }
 

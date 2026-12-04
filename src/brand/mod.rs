@@ -202,10 +202,12 @@ impl LoadedBrand {
             .to_ascii_lowercase();
 
         let kit: BrandKit = match ext.as_str() {
-            "yaml" | "yml" => serde_yaml::from_str(&raw)
-                .with_context(|| format!("Failed to parse YAML brand kit: {}", canonical.display()))?,
-            _ => serde_json::from_str(&raw)
-                .with_context(|| format!("Failed to parse JSON brand kit: {}", canonical.display()))?,
+            "yaml" | "yml" => serde_yaml::from_str(&raw).with_context(|| {
+                format!("Failed to parse YAML brand kit: {}", canonical.display())
+            })?,
+            _ => serde_json::from_str(&raw).with_context(|| {
+                format!("Failed to parse JSON brand kit: {}", canonical.display())
+            })?,
         };
 
         let base_dir = canonical
@@ -384,8 +386,18 @@ impl LoadedBrand {
             .unwrap_or(4.5);
 
         let pairs = [
-            ("text on background", &self.kit.colors.text, &self.kit.colors.background, min_ratio),
-            ("text on surface", &self.kit.colors.text, &self.kit.colors.surface, min_ratio),
+            (
+                "text on background",
+                &self.kit.colors.text,
+                &self.kit.colors.background,
+                min_ratio,
+            ),
+            (
+                "text on surface",
+                &self.kit.colors.text,
+                &self.kit.colors.surface,
+                min_ratio,
+            ),
             (
                 "textMuted on background",
                 &self.kit.colors.text_muted,

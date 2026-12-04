@@ -1,0 +1,35 @@
+# Social Cover QA Checklist & Warning Reference
+
+## Platform Safe-Zone Cheat Sheet
+
+| Preset | Canvas | Safe Area | Key Platform Hazard |
+|---|---|---|---|
+| `x-header` | 1500×500 | 360,65 · 1080×370 | Circular avatar bottom-left + slight top/bottom crop on mobile |
+| `linkedin-personal` | 1584×396 | 400,36 · 1124×324 | Large avatar overlap bottom-left (wider arc on mobile) |
+| `linkedin-company` | 1128×191 | 196,20 · 892×151 | Ultra-panoramic (~5.9:1); keep copy ultra-concise |
+| `youtube-channel` | 2560×1440 | 547,538 · 1466×364 | Only centered 1546×423 strip is guaranteed across Mobile/Tablet/Desktop/TV |
+| `facebook-profile` | 851×315 | 140,26 · 571×165 | Desktop avatar is bottom-left, **mobile avatar is bottom-center** |
+| `facebook-page` | 820×312 | 116,28 · 588×256 | Left and right edges crop on mobile (640px wide) |
+| `github-profile` | 1280×320 | 56,32 · 1168×256 | No avatar occlusion; consider generating both dark & `--theme light` |
+| `bluesky-header` | 1500×500 | 350,60 · 1090×380 | Circular avatar bottom-left |
+| `twitch-banner` | 1200×480 | 120,80 · 960×320 | Responsive side crop on narrower viewports |
+| `discord-profile` | 600×240 | 180,26 · 396×188 | Compact canvas with circular avatar bottom-left |
+
+## Warning Codes & Remediation
+
+| Code | Meaning | Fix |
+|---|---|---|
+| `EXCEEDS_SAFE_AREA` | Rendered slot bounding box extends outside the preset's safe rectangle | Shorten text, lower `data-max-width`, or move element inside `contentBox` |
+| `OVERLAPS_AVATAR_DESKTOP` / `OVERLAPS_AVATAR_MOBILE` | Slot intersects a desktop/mobile avatar occlusion zone | Ensure content lives inside `<g data-region="content">` and stays within `contentBox` |
+| `TEXT_TRUNCATED` | Text still overflowed `data-max-lines` at `data-min-size` and was clipped with `…` | Tighten copy (preferred) or raise `data-max-lines` / lower `data-min-size` |
+| `LOW_RES_ASSET` | User photo/image is smaller than 75% of the target slot dimensions | Request a higher-resolution source image or use an SVG vector asset |
+| `FONT_RESOLVE_WARNING` | Configured local or Google Font could not be loaded (fell back to embedded font) | Verify local path, run `bannergen fonts sync ./brand.json`, or disable `--offline` |
+
+## Visual Inspection Checklist (on `contact-sheet-guides.png`)
+
+Before exporting clean finals, inspect `contact-sheet-guides.png` and verify:
+1. **Zero collisions:** No text, badge, or logo touches red avatar circles/rects or crosses cyan `SAFE AREA` lines.
+2. **Readability at thumbnail scale:** Headline stands out immediately; subheadline and handle don't blend into the background.
+3. **Line breaks & spacing:** No awkward single-word orphans, no vertical collision between multi-line `headline` and `subheadline`.
+4. **Logo contrast:** Light logo on dark background, dark logo on light theme (`--theme light`).
+5. **Cross-platform consistency:** All platforms in the pack look unmistakably like the same brand while respecting each platform's proportions.

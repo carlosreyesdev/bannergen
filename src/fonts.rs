@@ -60,10 +60,7 @@ fn slugify_family(family: &str) -> String {
 }
 
 fn encode_google_family(family: &str) -> String {
-    family
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("+")
+    family.split_whitespace().collect::<Vec<_>>().join("+")
 }
 
 pub fn extract_ttf_url_from_css(css: &str) -> Option<String> {
@@ -92,7 +89,11 @@ fn is_valid_sfnt(bytes: &[u8]) -> bool {
     )
 }
 
-pub fn fetch_google_font_to_cache(family: &str, weight: u16, offline: bool) -> Result<(PathBuf, bool)> {
+pub fn fetch_google_font_to_cache(
+    family: &str,
+    weight: u16,
+    offline: bool,
+) -> Result<(PathBuf, bool)> {
     let cache_dir = font_cache_dir();
     let slug = slugify_family(family);
     let target = cache_dir.join(format!("{slug}-{weight}.ttf"));
@@ -109,7 +110,8 @@ pub fn fetch_google_font_to_cache(family: &str, weight: u16, offline: bool) -> R
         .with_context(|| format!("Failed to create font cache dir {}", cache_dir.display()))?;
 
     let encoded = encode_google_family(family);
-    let css_url = format!("https://fonts.googleapis.com/css2?family={encoded}:wght@{weight}&display=swap");
+    let css_url =
+        format!("https://fonts.googleapis.com/css2?family={encoded}:wght@{weight}&display=swap");
 
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
