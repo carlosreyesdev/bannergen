@@ -13,9 +13,7 @@ use bannergen::fonts::{clear_font_cache, sync_brand_fonts};
 use bannergen::presets::{all_presets, get_preset};
 use bannergen::profile::{LoadedProfile, ProfileConfig};
 use bannergen::render::sheet::{ContactSheetItem, generate_contact_sheet_with_options};
-use bannergen::render::{
-    OutputFormat, RenderOptions, RenderReport, render_banner_with_options,
-};
+use bannergen::render::{OutputFormat, RenderOptions, RenderReport, render_banner_with_options};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{TemplateManifest, list_templates, load_template};
 

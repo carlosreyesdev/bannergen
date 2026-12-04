@@ -343,8 +343,8 @@ pub fn generate_contact_sheet_with_options(
         ..Options::default()
     };
     let tree = Tree::from_str(&svg, &usvg_opts).context("Failed to parse contact sheet SVG")?;
-    let mut pixmap = Pixmap::new(work_w, work_h)
-        .context("Failed to allocate contact sheet pixel buffer")?;
+    let mut pixmap =
+        Pixmap::new(work_w, work_h).context("Failed to allocate contact sheet pixel buffer")?;
     resvg::render(
         &tree,
         Transform::from_scale(work_scale, work_scale),

@@ -291,8 +291,7 @@ impl<'a> CompileCtx<'a> {
             let clip_id = format!("bannergen-backdrop-clip-{}", self.clip_counter);
             let mut cp = Element::new("clipPath");
             cp.attributes.insert("id".into(), clip_id.clone());
-            cp.children
-                .push(XMLNode::Element(clone_shape_geometry(el)));
+            cp.children.push(XMLNode::Element(clone_shape_geometry(el)));
             self.generated_defs.push(cp);
 
             let scale = current_transform.scale.max(1e-5);
@@ -386,11 +385,8 @@ impl<'a> CompileCtx<'a> {
         for node in children {
             match node {
                 XMLNode::Element(mut child) => {
-                    let (keep, before, after) = self.process_element(
-                        &mut child,
-                        child_in_background,
-                        child_transform,
-                    )?;
+                    let (keep, before, after) =
+                        self.process_element(&mut child, child_in_background, child_transform)?;
                     if keep {
                         if let Some(b) = before {
                             next_children.push(XMLNode::Element(b));

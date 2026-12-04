@@ -202,9 +202,7 @@ pub fn resolve_brand_fonts(brand: &LoadedBrand, offline: bool) -> (Vec<PathBuf>,
 
     for (role, spec) in brand.typography_roles() {
         let Some(spec) = spec else { continue };
-        let weight = spec
-            .weight
-            .unwrap_or_else(|| default_weight_for_role(role));
+        let weight = spec.weight.unwrap_or_else(|| default_weight_for_role(role));
 
         if let Some(file) = &spec.file {
             let resolved = brand.resolve_path(file);
@@ -241,9 +239,7 @@ pub fn sync_brand_fonts(brand: &LoadedBrand, offline: bool) -> FontSyncReport {
 
     for (role, spec) in brand.typography_roles() {
         let Some(spec) = spec else { continue };
-        let weight = spec
-            .weight
-            .unwrap_or_else(|| default_weight_for_role(role));
+        let weight = spec.weight.unwrap_or_else(|| default_weight_for_role(role));
 
         if let Some(file) = &spec.file {
             let resolved = brand.resolve_path(file);

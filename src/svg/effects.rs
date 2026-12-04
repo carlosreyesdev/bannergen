@@ -182,9 +182,8 @@ fn boxes_for_gauss(sigma: f32) -> [usize; 3] {
     let wl = wl.max(1);
     let wu = wl + 2;
 
-    let m_ideal =
-        (12.0 * sigma * sigma - n * (wl * wl) as f32 - 4.0 * n * wl as f32 - 3.0 * n)
-            / (-4.0 * wl as f32 - 4.0);
+    let m_ideal = (12.0 * sigma * sigma - n * (wl * wl) as f32 - 4.0 * n * wl as f32 - 3.0 * n)
+        / (-4.0 * wl as f32 - 4.0);
     let m = m_ideal.round().clamp(0.0, 3.0) as usize;
 
     let mut sizes = [1usize; 3];
@@ -333,7 +332,11 @@ mod tests {
 
         // Middle transition must be smoothed between 20 and 240
         let mid_idx = (8 * w + 16) * 4;
-        assert!(buf[mid_idx] > 80 && buf[mid_idx] < 180, "mid={}", buf[mid_idx]);
+        assert!(
+            buf[mid_idx] > 80 && buf[mid_idx] < 180,
+            "mid={}",
+            buf[mid_idx]
+        );
         // Far right edge must remain bright (no dark border halo)
         let right_idx = (8 * w + (w - 1)) * 4;
         assert!(buf[right_idx] > 230, "right={}", buf[right_idx]);

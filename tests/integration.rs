@@ -4,9 +4,7 @@ use std::path::Path;
 use bannergen::brand::LoadedBrand;
 use bannergen::presets::{all_presets, get_preset};
 use bannergen::render::sheet::{generate_contact_sheet, generate_contact_sheet_with_options};
-use bannergen::render::{
-    OutputFormat, RenderOptions, render_banner, render_banner_with_options,
-};
+use bannergen::render::{OutputFormat, RenderOptions, render_banner, render_banner_with_options};
 use bannergen::svg::compiler::RenderData;
 use bannergen::templates::{list_templates, load_template};
 use tempfile::tempdir;

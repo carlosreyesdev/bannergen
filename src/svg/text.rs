@@ -43,10 +43,7 @@ impl LetterSpacingSpec {
                 .unwrap_or(Self::None);
         }
         let px_str = s.strip_suffix("px").unwrap_or(s).trim();
-        px_str
-            .parse::<f32>()
-            .map(Self::Px)
-            .unwrap_or(Self::None)
+        px_str.parse::<f32>().map(Self::Px).unwrap_or(Self::None)
     }
 
     pub fn to_em(self, font_size: f32) -> Option<f32> {

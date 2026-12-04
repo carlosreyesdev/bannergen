@@ -221,9 +221,7 @@ fn build_mitchell_taps(src_len: usize, dst_len: usize) -> Vec<AxisTap> {
     for dst in 0..dst_len {
         let center = (dst as f32 + 0.5) * ratio - 0.5;
         let left = (center - support).floor().max(0.0) as usize;
-        let right = (center + support)
-            .ceil()
-            .min((src_len - 1) as f32) as usize;
+        let right = (center + support).ceil().min((src_len - 1) as f32) as usize;
 
         let mut weights = Vec::with_capacity(right - left + 1);
         let mut sum = 0.0f32;
@@ -356,7 +354,11 @@ pub(crate) fn downsample_pixmap_linear(
                     let d = bayer_offset(x, y);
                     let quant = |v: f32| -> u8 {
                         // Only dither fractional (non-flat) values so solid colors remain bit-exact
-                        let adj = if (v - v.round()).abs() > 1e-3 { v + d } else { v };
+                        let adj = if (v - v.round()).abs() > 1e-3 {
+                            v + d
+                        } else {
+                            v
+                        };
                         adj.round().clamp(0.0, 255.0) as u8
                     };
                     out_row[oi] = quant(sr);
@@ -494,8 +496,7 @@ pub(crate) fn rasterize_tree(
     let work_h = out_h.saturating_mul(ssaa);
     let work_scale = opts.scale * (ssaa as f32);
 
-    let mut pm =
-        Pixmap::new(work_w, work_h).context("Failed to allocate target pixel buffer")?;
+    let mut pm = Pixmap::new(work_w, work_h).context("Failed to allocate target pixel buffer")?;
     resvg::render(
         tree,
         Transform::from_scale(work_scale, work_scale),
@@ -559,7 +560,9 @@ pub(crate) fn encode_png_with_dpi(rgba: &RgbaImage, dpi: f32) -> Result<Vec<u8>>
         return Ok(encoded);
     }
 
-    let ppm = ((dpi.max(1.0)) / 0.0254).round().clamp(1.0, u32::MAX as f32) as u32;
+    let ppm = ((dpi.max(1.0)) / 0.0254)
+        .round()
+        .clamp(1.0, u32::MAX as f32) as u32;
     let mut phys_body = [0u8; 13];
     phys_body[0..4].copy_from_slice(b"pHYs");
     phys_body[4..8].copy_from_slice(&ppm.to_be_bytes());
