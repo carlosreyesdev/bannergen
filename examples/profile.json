@@ -1,0 +1,27 @@
+{
+  "brand": "./brand.json",
+  "template": "personal-brand",
+  "slots": {
+    "badge": "RUST · AI AGENTS",
+    "headline": "Building deterministic tools for agents",
+    "subheadline": "Open-source CLIs, developer workflows & visual systems",
+    "handle": "@novadev · nova.dev"
+  },
+  "assets": {},
+  "presets": [
+    "x-header",
+    "linkedin-personal",
+    "youtube-channel",
+    "github-profile"
+  ],
+  "overrides": {
+    "github-profile": {
+      "template": "minimal-editorial",
+      "slots": {
+        "headline": "Clarity over complexity.",
+        "subheadline": "Rust CLIs · AI Agents · Developer Tooling",
+        "meta": "GITHUB · OPEN SOURCE · NOVA.DEV"
+      }
+    }
+  }
+}

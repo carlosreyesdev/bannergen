@@ -1,0 +1,25 @@
+[package]
+name = "bannergen"
+version = "0.1.0"
+edition = "2024"
+description = "Safe-zone-aware SVG social profile cover banner generator CLI"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+cosmic-text = "0.14"
+csscolorparser = "0.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rayon = "1"
+resvg = "0.45"
+schemars = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+thiserror = "2"
+xmltree = "0.11"
+
+[dev-dependencies]
+tempfile = "3"

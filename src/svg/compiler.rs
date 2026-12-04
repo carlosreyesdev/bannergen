@@ -1,0 +1,486 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use cosmic_text::FontSystem;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use xmltree::{Element, EmitterConfig, XMLNode};
+
+use crate::brand::LoadedBrand;
+use crate::fonts::build_cosmic_font_system;
+use crate::presets::{Preset, Rect};
+use crate::svg::assets::load_asset_as_data_uri;
+use crate::svg::guides::append_guides_overlay;
+use crate::svg::text::{FitMode, TextLayoutRequest, layout_text};
+use crate::templates::LoadedTemplate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RenderWarning {
+    pub code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RenderData {
+    pub slots: BTreeMap<String, String>,
+    pub assets: BTreeMap<String, PathBuf>,
+    pub guides: bool,
+    pub avatar: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrackedSlot {
+    pub node_id: String,
+    pub slot_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompiledSvg {
+    pub svg: String,
+    pub warnings: Vec<RenderWarning>,
+    pub tracked_slots: Vec<TrackedSlot>,
+}
+
+struct CompileCtx<'a> {
+    brand: &'a LoadedBrand,
+    template: &'a LoadedTemplate,
+    preset: &'a Preset,
+    data: &'a RenderData,
+    slot_defaults: BTreeMap<String, String>,
+    font_system: FontSystem,
+    warnings: Vec<RenderWarning>,
+    tracked_slots: Vec<TrackedSlot>,
+    generated_defs: Vec<Element>,
+    clip_counter: usize,
+}
+
+impl<'a> CompileCtx<'a> {
+    fn resolve_text_slot(&self, slot_id: &str) -> Option<String> {
+        if let Some(val) = self.data.slots.get(slot_id) {
+            return Some(val.clone());
+        }
+        self.slot_defaults.get(slot_id).cloned()
+    }
+
+    fn has_truthy_condition(&self, key: &str) -> bool {
+        if let Some(val) = self.data.slots.get(key) {
+            return !val.trim().is_empty();
+        }
+        if self.data.assets.contains_key(key) {
+            return true;
+        }
+        if self.brand.resolve_asset(key).is_some() {
+            return true;
+        }
+        if let Some(default) = self.slot_defaults.get(key) {
+            return !default.trim().is_empty();
+        }
+        false
+    }
+
+    fn evaluate_condition(&self, expr: &str) -> bool {
+        let trimmed = expr.trim();
+        if let Some(negated) = trimmed.strip_prefix('!') {
+            !self.has_truthy_condition(negated.trim())
+        } else {
+            self.has_truthy_condition(trimmed)
+        }
+    }
+
+    fn process_element(&mut self, el: &mut Element) -> Result<bool> {
+        // 1. Conditional visibility via data-if (supports "key" or "!key")
+        if let Some(cond_expr) = el.attributes.get("data-if").cloned()
+            && !self.evaluate_condition(&cond_expr)
+        {
+            return Ok(false);
+        }
+
+        // 2. Brand color tokens
+        if let Some(token) = el.attributes.get("data-brand-fill").cloned() {
+            el.attributes
+                .insert("fill".to_string(), self.brand.resolve_color(&token));
+        }
+        if let Some(token) = el.attributes.get("data-brand-stroke").cloned() {
+            el.attributes
+                .insert("stroke".to_string(), self.brand.resolve_color(&token));
+        }
+        if let Some(token) = el.attributes.get("data-brand-stop-color").cloned() {
+            el.attributes
+                .insert("stop-color".to_string(), self.brand.resolve_color(&token));
+        }
+
+        // 3. Region layout transforms (background full-bleed vs content anchored inside preset safe_area)
+        if let Some(region) = el.attributes.get("data-region").cloned() {
+            let vb = self.template.manifest.view_box;
+            let tpl_w = vb[2].max(1.0);
+            let tpl_h = vb[3].max(1.0);
+            let pw = self.preset.width as f32;
+            let ph = self.preset.height as f32;
+
+            match region.as_str() {
+                "background" => {
+                    // Uniform cover scaling preserves aspect ratio of circles, dots, and diagonals.
+                    let scale = (pw / tpl_w).max(ph / tpl_h);
+                    let scaled_w = tpl_w * scale;
+                    let scaled_h = tpl_h * scale;
+                    let tx = (pw - scaled_w) * 0.5 - vb[0] * scale;
+                    let ty = (ph - scaled_h) * 0.5 - vb[1] * scale;
+                    let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
+                    prepend_transform(el, &transform);
+                }
+                "content" => {
+                    let cbox = self
+                        .template
+                        .manifest
+                        .content_box
+                        .unwrap_or(Rect::new(vb[0], vb[1], tpl_w, tpl_h));
+                    let sa = self.preset.safe_area;
+                    let scale = (sa.width / cbox.width).min(sa.height / cbox.height);
+                    let scaled_w = cbox.width * scale;
+                    let scaled_h = cbox.height * scale;
+                    let tx = sa.x + (sa.width - scaled_w) * 0.5 - cbox.x * scale;
+                    let ty = sa.y + (sa.height - scaled_h) * 0.5 - cbox.y * scale;
+                    let transform = format!("translate({tx:.2}, {ty:.2}) scale({scale:.6})");
+                    prepend_transform(el, &transform);
+                }
+                _ => {}
+            }
+        }
+
+        // 4. Text slot compilation (cosmic-text line wrapping & auto-fit)
+        if el.name == "text"
+            && let Some(slot_id) = el.attributes.get("data-slot").cloned()
+        {
+            self.compile_text_slot(el, &slot_id);
+        }
+
+        // 5. Image / brand asset slot embedding
+        if el.name == "image" {
+            if let Some(slot_id) = el.attributes.get("data-asset-slot").cloned() {
+                if let Some(path) = self.data.assets.get(&slot_id).cloned() {
+                    self.compile_image_slot(el, &slot_id, &path)?;
+                } else {
+                    return Ok(false);
+                }
+            } else if let Some(brand_key) = el.attributes.get("data-brand-asset").cloned() {
+                if let Some(path) = self.brand.resolve_asset(&brand_key) {
+                    self.compile_image_slot(el, &brand_key, &path)?;
+                } else {
+                    return Ok(false);
+                }
+            }
+        }
+
+        // 6. Recurse children
+        let mut next_children = Vec::with_capacity(el.children.len());
+        let children = std::mem::take(&mut el.children);
+        for node in children {
+            match node {
+                XMLNode::Element(mut child) => {
+                    if self.process_element(&mut child)? {
+                        next_children.push(XMLNode::Element(child));
+                    }
+                }
+                other => next_children.push(other),
+            }
+        }
+        el.children = next_children;
+
+        // 7. Strip internal data-* attributes for clean output SVG
+        el.attributes.retain(|k, _| !k.starts_with("data-"));
+
+        Ok(true)
+    }
+
+    fn compile_text_slot(&mut self, el: &mut Element, slot_id: &str) {
+        let fallback_text = extract_plain_text(el);
+        let text = self
+            .resolve_text_slot(slot_id)
+            .unwrap_or(fallback_text)
+            .trim()
+            .to_string();
+
+        if text.is_empty() {
+            el.children.clear();
+            return;
+        }
+
+        let font_role = el
+            .attributes
+            .get("data-font")
+            .map(String::as_str)
+            .unwrap_or("body");
+        let font_spec = self.brand.font_for_role(font_role);
+        let font_family = font_spec.family.clone();
+        let weight = font_spec
+            .weight
+            .unwrap_or(if font_role == "heading" { 700 } else { 400 });
+
+        let initial_size: f32 = el
+            .attributes
+            .get("font-size")
+            .and_then(|v| v.trim_end_matches("px").parse().ok())
+            .unwrap_or(32.0);
+        let min_size: f32 = el
+            .attributes
+            .get("data-min-size")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or((initial_size * 0.55).max(12.0));
+        let max_width: f32 = el
+            .attributes
+            .get("data-max-width")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(800.0);
+        let max_lines: usize = el
+            .attributes
+            .get("data-max-lines")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2);
+        let line_height_multiplier: f32 = el
+            .attributes
+            .get("data-line-height")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.2);
+        let fit_mode = FitMode::parse(el.attributes.get("data-fit").map(String::as_str));
+
+        let req = TextLayoutRequest {
+            text,
+            font_family: font_family.clone(),
+            weight,
+            initial_size,
+            min_size,
+            max_width,
+            max_lines,
+            line_height_multiplier,
+            fit_mode,
+        };
+
+        let result = layout_text(&mut self.font_system, &req);
+
+        if result.truncated {
+            self.warnings.push(RenderWarning {
+                code: "TEXT_TRUNCATED".into(),
+                slot: Some(slot_id.to_string()),
+                message: format!(
+                    "Slot '{slot_id}' exceeded maxLines ({max_lines}) at minSize ({min_size:.0}px) and was truncated with ellipsis"
+                ),
+            });
+        }
+
+        let node_id = format!("slot-{slot_id}");
+        el.attributes.insert("id".into(), node_id.clone());
+        self.tracked_slots.push(TrackedSlot {
+            node_id,
+            slot_name: slot_id.to_string(),
+        });
+
+        el.attributes
+            .insert("font-family".into(), format!("{font_family}, Noto Sans"));
+        el.attributes
+            .insert("font-weight".into(), weight.to_string());
+        el.attributes
+            .insert("font-size".into(), format!("{:.1}", result.font_size));
+
+        let x_attr = el
+            .attributes
+            .get("x")
+            .cloned()
+            .unwrap_or_else(|| "0".to_string());
+
+        el.children.clear();
+        for (idx, line) in result.lines.iter().enumerate() {
+            let mut tspan = Element::new("tspan");
+            tspan.attributes.insert("x".into(), x_attr.clone());
+            if idx > 0 {
+                tspan
+                    .attributes
+                    .insert("dy".into(), format!("{:.1}", result.line_height));
+            }
+            tspan.children.push(XMLNode::Text(line.clone()));
+            el.children.push(XMLNode::Element(tspan));
+        }
+    }
+
+    fn compile_image_slot(&mut self, el: &mut Element, slot_id: &str, path: &Path) -> Result<()> {
+        let embedded = load_asset_as_data_uri(path)
+            .with_context(|| format!("Failed to embed asset for slot '{slot_id}'"))?;
+
+        let target_w: f32 = el
+            .attributes
+            .get("width")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let target_h: f32 = el
+            .attributes
+            .get("height")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+
+        if let Some((iw, ih)) = embedded.intrinsic_size
+            && ((iw as f32) < target_w * 0.75 || (ih as f32) < target_h * 0.75)
+        {
+            self.warnings.push(RenderWarning {
+                code: "LOW_RES_ASSET".into(),
+                slot: Some(slot_id.to_string()),
+                message: format!(
+                    "Asset for slot '{slot_id}' is {iw}x{ih}px, smaller than target slot ({target_w:.0}x{target_h:.0}px)"
+                ),
+            });
+        }
+
+        let fit = el
+            .attributes
+            .get("data-fit")
+            .map(String::as_str)
+            .unwrap_or("cover");
+        let par = match fit {
+            "contain" => "xMidYMid meet",
+            "stretch" => "none",
+            _ => "xMidYMid slice",
+        };
+        el.attributes
+            .insert("preserveAspectRatio".into(), par.into());
+        el.attributes.insert("href".into(), embedded.data_uri);
+
+        if let Some(radius) = el
+            .attributes
+            .get("data-radius")
+            .and_then(|v| v.parse::<f32>().ok())
+            && radius > 0.0
+        {
+            self.clip_counter += 1;
+            let clip_id = format!("bannergen-clip-{slot_id}-{}", self.clip_counter);
+            let x = el.attributes.get("x").cloned().unwrap_or_else(|| "0".into());
+            let y = el.attributes.get("y").cloned().unwrap_or_else(|| "0".into());
+            let width = el
+                .attributes
+                .get("width")
+                .cloned()
+                .unwrap_or_else(|| "0".into());
+            let height = el
+                .attributes
+                .get("height")
+                .cloned()
+                .unwrap_or_else(|| "0".into());
+
+            let mut cp = Element::new("clipPath");
+            cp.attributes.insert("id".into(), clip_id.clone());
+            let mut rect = Element::new("rect");
+            rect.attributes.insert("x".into(), x);
+            rect.attributes.insert("y".into(), y);
+            rect.attributes.insert("width".into(), width);
+            rect.attributes.insert("height".into(), height);
+            rect.attributes
+                .insert("rx".into(), format!("{radius:.1}"));
+            rect.attributes
+                .insert("ry".into(), format!("{radius:.1}"));
+            cp.children.push(XMLNode::Element(rect));
+            self.generated_defs.push(cp);
+            el.attributes
+                .insert("clip-path".into(), format!("url(#{clip_id})"));
+        }
+
+        let node_id = format!("slot-asset-{slot_id}");
+        el.attributes.insert("id".into(), node_id.clone());
+        self.tracked_slots.push(TrackedSlot {
+            node_id,
+            slot_name: slot_id.to_string(),
+        });
+
+        Ok(())
+    }
+}
+
+fn prepend_transform(el: &mut Element, new_transform: &str) {
+    match el.attributes.get("transform").cloned() {
+        Some(existing) if !existing.trim().is_empty() => {
+            el.attributes
+                .insert("transform".into(), format!("{new_transform} {existing}"));
+        }
+        _ => {
+            el.attributes
+                .insert("transform".into(), new_transform.to_string());
+        }
+    }
+}
+
+fn extract_plain_text(el: &Element) -> String {
+    let mut buf = String::new();
+    for child in &el.children {
+        match child {
+            XMLNode::Text(t) => buf.push_str(t),
+            XMLNode::Element(sub) => buf.push_str(&extract_plain_text(sub)),
+            _ => {}
+        }
+    }
+    buf
+}
+
+pub fn compile_svg(
+    brand: &LoadedBrand,
+    template: &LoadedTemplate,
+    preset: &Preset,
+    data: &RenderData,
+) -> Result<CompiledSvg> {
+    let mut root = Element::parse(template.svg_source.as_bytes())
+        .with_context(|| format!("Failed to parse SVG for template '{}'", template.manifest.id))?;
+
+    root.attributes
+        .insert("width".into(), preset.width.to_string());
+    root.attributes
+        .insert("height".into(), preset.height.to_string());
+    root.attributes.insert(
+        "viewBox".into(),
+        format!("0 0 {} {}", preset.width, preset.height),
+    );
+
+    let font_system = build_cosmic_font_system(&brand.font_files());
+    let mut ctx = CompileCtx {
+        brand,
+        template,
+        preset,
+        data,
+        slot_defaults: template.slot_defaults(),
+        font_system,
+        warnings: Vec::new(),
+        tracked_slots: Vec::new(),
+        generated_defs: Vec::new(),
+        clip_counter: 0,
+    };
+
+    ctx.process_element(&mut root)?;
+
+    if !ctx.generated_defs.is_empty() {
+        if let Some(defs) = root.get_mut_child("defs") {
+            for def in ctx.generated_defs {
+                defs.children.push(XMLNode::Element(def));
+            }
+        } else {
+            let mut defs = Element::new("defs");
+            for def in ctx.generated_defs {
+                defs.children.push(XMLNode::Element(def));
+            }
+            root.children.insert(0, XMLNode::Element(defs));
+        }
+    }
+
+    if data.guides {
+        append_guides_overlay(&mut root, preset, data.avatar.as_deref())?;
+    }
+
+    let mut out_bytes = Vec::new();
+    let cfg = EmitterConfig::new()
+        .perform_indent(true)
+        .write_document_declaration(false);
+    root.write_with_config(&mut out_bytes, cfg)?;
+    let svg = String::from_utf8(out_bytes)?;
+
+    Ok(CompiledSvg {
+        svg,
+        warnings: ctx.warnings,
+        tracked_slots: ctx.tracked_slots,
+    })
+}

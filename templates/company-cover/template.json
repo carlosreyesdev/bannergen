@@ -1,0 +1,50 @@
+{
+  "id": "company-cover",
+  "name": "Company Brand Cover",
+  "description": "Corporate or startup profile banner featuring brand logo, one-line pitch, and highlighted CTA/domain pill.",
+  "version": "1.0.0",
+  "viewBox": [0, 0, 1200, 360],
+  "contentBox": { "x": 40, "y": 30, "width": 1120, "height": 300 },
+  "supportedFamilies": ["wide", "ultra-wide", "canvas-center"],
+  "slots": [
+    {
+      "id": "company",
+      "kind": "text",
+      "required": false,
+      "description": "Company wordmark text (used alongside or instead of logoLight)",
+      "default": "ACME LABS",
+      "maxCharsHint": 24
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "required": true,
+      "description": "Concise product value proposition",
+      "default": "Ship faster with deterministic workflows",
+      "maxCharsHint": 52
+    },
+    {
+      "id": "subheadline",
+      "kind": "text",
+      "required": false,
+      "description": "Short supporting proof or product category",
+      "default": "Trusted by engineering teams worldwide",
+      "maxCharsHint": 68
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "required": false,
+      "description": "Call-to-action pill label",
+      "default": "acme.dev",
+      "maxCharsHint": 22
+    },
+    {
+      "id": "url",
+      "kind": "text",
+      "required": false,
+      "description": "Secondary label under CTA pill",
+      "maxCharsHint": 32
+    }
+  ]
+}

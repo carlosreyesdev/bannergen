@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+  <defs>
+    <linearGradient id="cc-bg" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" data-brand-stop-color="background" stop-color="#0B1120" />
+      <stop offset="65%" data-brand-stop-color="primary" stop-color="#0F172A" />
+      <stop offset="100%" data-brand-stop-color="secondary" stop-color="#1E293B" />
+    </linearGradient>
+    <linearGradient id="cc-stripe" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" data-brand-stop-color="accent" stop-color="#38BDF8" stop-opacity="0.25" />
+      <stop offset="100%" data-brand-stop-color="accent" stop-color="#38BDF8" stop-opacity="0.02" />
+    </linearGradient>
+  </defs>
+
+  <g data-region="background">
+    <rect x="0" y="0" width="1200" height="360" fill="url(#cc-bg)" />
+    <polygon points="820,0 1200,0 1200,360 660,360" fill="url(#cc-stripe)" />
+    <line x1="820" y1="0" x2="660" y2="360" data-brand-stroke="accent" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2" />
+  </g>
+
+  <g data-region="content">
+    <g data-if="logoLight">
+      <image
+        x="56"
+        y="42"
+        width="180"
+        height="48"
+        data-brand-asset="logoLight"
+        data-fit="contain"
+      />
+    </g>
+
+    <text
+      x="56"
+      y="76"
+      font-size="22"
+      letter-spacing="2"
+      data-slot="company"
+      data-if="!logoLight"
+      data-font="mono"
+      data-max-width="320"
+      data-max-lines="1"
+      data-fit="shrink"
+      data-min-size="14"
+      data-brand-fill="accent"
+      fill="#38BDF8"
+    >ACME LABS</text>
+
+    <text
+      x="56"
+      y="164"
+      font-size="52"
+      data-slot="headline"
+      data-font="heading"
+      data-max-width="760"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="28"
+      data-line-height="1.12"
+      data-brand-fill="text"
+      fill="#F8FAFC"
+    >Ship faster with deterministic workflows</text>
+
+    <text
+      x="56"
+      y="264"
+      font-size="22"
+      data-slot="subheadline"
+      data-font="body"
+      data-max-width="740"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="15"
+      data-line-height="1.3"
+      data-brand-fill="textMuted"
+      fill="#94A3B8"
+    >Trusted by engineering teams worldwide</text>
+
+    <g data-if="cta">
+      <rect x="860" y="136" width="268" height="68" rx="34" data-brand-fill="accent" fill="#38BDF8" />
+      <text
+        x="994"
+        y="179"
+        text-anchor="middle"
+        font-size="24"
+        data-slot="cta"
+        data-font="heading"
+        data-max-width="228"
+        data-max-lines="1"
+        data-fit="shrink"
+        data-min-size="16"
+        data-brand-fill="background"
+        fill="#020617"
+      >acme.dev</text>
+    </g>
+
+    <text
+      x="994"
+      y="236"
+      text-anchor="middle"
+      font-size="17"
+      data-slot="url"
+      data-if="url"
+      data-font="mono"
+      data-max-width="260"
+      data-max-lines="1"
+      data-fit="shrink"
+      data-min-size="13"
+      data-brand-fill="textMuted"
+      fill="#94A3B8"
+    ></text>
+  </g>
+</svg>

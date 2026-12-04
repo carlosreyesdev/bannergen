@@ -1,0 +1,27 @@
+{
+  "name": "Nova Dev",
+  "colors": {
+    "primary": "#0F172A",
+    "secondary": "#1E293B",
+    "accent": "#38BDF8",
+    "background": "#020617",
+    "surface": "#0F172A",
+    "text": "#F8FAFC",
+    "textMuted": "#94A3B8"
+  },
+  "typography": {
+    "heading": { "family": "Noto Sans", "weight": 700 },
+    "body": { "family": "Noto Sans", "weight": 400 },
+    "mono": { "family": "Fira Code", "weight": 400 }
+  },
+  "assets": {
+    "logoLight": "./assets/logo-light.svg",
+    "mark": "./assets/mark.svg"
+  },
+  "guidelines": {
+    "minContrastRatio": 4.5,
+    "tone": "Direct, technical, crisp",
+    "dos": ["Keep cover headlines punchy (1-2 lines)", "Use accent for handles and CTAs"],
+    "donts": ["Never place key text inside avatar occlusion zones"]
+  }
+}

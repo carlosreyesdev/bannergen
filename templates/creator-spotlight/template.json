@@ -1,0 +1,49 @@
+{
+  "id": "creator-spotlight",
+  "name": "Creator Launch Spotlight",
+  "description": "High-impact promotional cover for launches, newsletters, books, or events with a right-side showcase card.",
+  "version": "1.0.0",
+  "viewBox": [0, 0, 1200, 360],
+  "contentBox": { "x": 40, "y": 30, "width": 1120, "height": 300 },
+  "supportedFamilies": ["wide", "ultra-wide", "canvas-center"],
+  "slots": [
+    {
+      "id": "eyebrow",
+      "kind": "text",
+      "required": false,
+      "description": "Launch badge (e.g. NEW RELEASE, WEEKLY NEWSLETTER)",
+      "default": "NOW AVAILABLE",
+      "maxCharsHint": 24
+    },
+    {
+      "id": "headline",
+      "kind": "text",
+      "required": true,
+      "description": "Main announcement headline",
+      "default": "The Field Guide to AI Agents",
+      "maxCharsHint": 44
+    },
+    {
+      "id": "subheadline",
+      "kind": "text",
+      "required": false,
+      "description": "Brief hook or benefit statement",
+      "default": "Practical patterns, architecture, and real code.",
+      "maxCharsHint": 68
+    },
+    {
+      "id": "cta",
+      "kind": "text",
+      "required": false,
+      "description": "Directional CTA (e.g. Read free at link below)",
+      "default": "Link in bio → yoursite.dev",
+      "maxCharsHint": 40
+    },
+    {
+      "id": "showcase",
+      "kind": "asset",
+      "required": false,
+      "description": "Product screenshot, book cover, or feature visual"
+    }
+  ]
+}

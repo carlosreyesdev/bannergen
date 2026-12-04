@@ -1,0 +1,35 @@
+{
+  "id": "minimal-editorial",
+  "name": "Minimal Editorial Cover",
+  "description": "Centered Swiss-inspired typographic cover with architectural frame lines and optional centered brand mark.",
+  "version": "1.0.0",
+  "viewBox": [0, 0, 1200, 360],
+  "contentBox": { "x": 40, "y": 30, "width": 1120, "height": 300 },
+  "supportedFamilies": ["wide", "ultra-wide", "canvas-center"],
+  "slots": [
+    {
+      "id": "headline",
+      "kind": "text",
+      "required": true,
+      "description": "Centered display headline or personal motto",
+      "default": "Clarity over complexity.",
+      "maxCharsHint": 42
+    },
+    {
+      "id": "subheadline",
+      "kind": "text",
+      "required": false,
+      "description": "Centered subtitle or role description",
+      "default": "Design Engineering · Distributed Systems",
+      "maxCharsHint": 64
+    },
+    {
+      "id": "meta",
+      "kind": "text",
+      "required": false,
+      "description": "Small bottom metadata / domain line",
+      "default": "PORTFOLIO · WRITING · OPEN SOURCE",
+      "maxCharsHint": 48
+    }
+  ]
+}

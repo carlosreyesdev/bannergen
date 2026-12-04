@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+  <defs>
+    <radialGradient id="cs-glow" cx="80%" cy="50%" r="48%">
+      <stop offset="0%" data-brand-stop-color="accent" stop-color="#38BDF8" stop-opacity="0.34" />
+      <stop offset="100%" data-brand-stop-color="background" stop-color="#020617" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="cs-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" data-brand-stroke="textMuted" stroke="#94A3B8" stroke-opacity="0.09" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <g data-region="background">
+    <rect x="0" y="0" width="1200" height="360" data-brand-fill="background" fill="#020617" />
+    <rect x="0" y="0" width="1200" height="360" fill="url(#cs-grid)" />
+    <rect x="0" y="0" width="1200" height="360" fill="url(#cs-glow)" />
+  </g>
+
+  <g data-region="content">
+    <g data-if="eyebrow">
+      <rect x="56" y="42" width="212" height="32" rx="6" data-brand-fill="accent" fill="#38BDF8" />
+      <text
+        x="72"
+        y="63"
+        font-size="15"
+        data-slot="eyebrow"
+        data-font="mono"
+        data-max-width="180"
+        data-max-lines="1"
+        data-fit="shrink"
+        data-min-size="12"
+        data-brand-fill="background"
+        fill="#020617"
+      >NOW AVAILABLE</text>
+    </g>
+
+    <text
+      x="56"
+      y="142"
+      font-size="50"
+      data-slot="headline"
+      data-font="heading"
+      data-max-width="640"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="28"
+      data-line-height="1.12"
+      data-brand-fill="text"
+      fill="#F8FAFC"
+    >The Field Guide to AI Agents</text>
+
+    <text
+      x="56"
+      y="236"
+      font-size="22"
+      data-slot="subheadline"
+      data-font="body"
+      data-max-width="620"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="15"
+      data-line-height="1.3"
+      data-brand-fill="textMuted"
+      fill="#94A3B8"
+    >Practical patterns, architecture, and real code.</text>
+
+    <text
+      x="56"
+      y="302"
+      font-size="20"
+      data-slot="cta"
+      data-if="cta"
+      data-font="mono"
+      data-max-width="620"
+      data-max-lines="1"
+      data-fit="shrink"
+      data-min-size="14"
+      data-brand-fill="accent"
+      fill="#38BDF8"
+    >Link in bio → yoursite.dev</text>
+
+    <g data-if="showcase">
+      <rect x="748" y="46" width="388" height="268" rx="18" data-brand-fill="surface" fill="#0F172A" data-brand-stroke="accent" stroke="#38BDF8" stroke-width="2" stroke-opacity="0.6" />
+      <image
+        x="758"
+        y="56"
+        width="368"
+        height="248"
+        data-asset-slot="showcase"
+        data-fit="cover"
+        data-radius="12"
+      />
+    </g>
+  </g>
+</svg>

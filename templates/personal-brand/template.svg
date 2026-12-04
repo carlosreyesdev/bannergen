@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+  <defs>
+    <linearGradient id="pb-bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" data-brand-stop-color="background" stop-color="#020617" />
+      <stop offset="100%" data-brand-stop-color="surface" stop-color="#0F172A" />
+    </linearGradient>
+    <radialGradient id="pb-glow" cx="85%" cy="20%" r="55%">
+      <stop offset="0%" data-brand-stop-color="accent" stop-color="#38BDF8" stop-opacity="0.28" />
+      <stop offset="100%" data-brand-stop-color="accent" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="pb-dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.4" data-brand-fill="textMuted" fill="#94A3B8" fill-opacity="0.22" />
+    </pattern>
+  </defs>
+
+  <g data-region="background">
+    <rect x="0" y="0" width="1200" height="360" fill="url(#pb-bg-grad)" />
+    <rect x="0" y="0" width="1200" height="360" fill="url(#pb-glow)" />
+    <rect x="680" y="0" width="520" height="360" fill="url(#pb-dots)" />
+    <rect x="0" y="352" width="1200" height="8" data-brand-fill="accent" fill="#38BDF8" fill-opacity="0.85" />
+  </g>
+
+  <g data-region="content">
+    <g data-if="badge">
+      <rect x="56" y="42" width="260" height="34" rx="17" data-brand-fill="surface" fill="#0F172A" data-brand-stroke="accent" stroke="#38BDF8" stroke-width="1.5" />
+      <text
+        x="76"
+        y="64"
+        font-size="16"
+        data-slot="badge"
+        data-font="mono"
+        data-max-width="220"
+        data-max-lines="1"
+        data-fit="shrink"
+        data-min-size="12"
+        data-brand-fill="accent"
+        fill="#38BDF8"
+      >OPEN SOURCE</text>
+    </g>
+
+    <text
+      x="56"
+      y="148"
+      font-size="56"
+      data-slot="headline"
+      data-font="heading"
+      data-max-width="760"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="30"
+      data-line-height="1.12"
+      data-brand-fill="text"
+      fill="#F8FAFC"
+    >Building modern developer tools</text>
+
+    <text
+      x="56"
+      y="248"
+      font-size="24"
+      data-slot="subheadline"
+      data-font="body"
+      data-max-width="740"
+      data-max-lines="2"
+      data-fit="shrink"
+      data-min-size="16"
+      data-line-height="1.3"
+      data-brand-fill="textMuted"
+      fill="#94A3B8"
+    >Systems · AI Agents · Open Source</text>
+
+    <g data-if="handle">
+      <rect x="56" y="294" width="32" height="3" rx="1.5" data-brand-fill="accent" fill="#38BDF8" />
+      <text
+        x="100"
+        y="302"
+        font-size="20"
+        data-slot="handle"
+        data-font="mono"
+        data-max-width="680"
+        data-max-lines="1"
+        data-fit="shrink"
+        data-min-size="14"
+        data-brand-fill="accent"
+        fill="#38BDF8"
+      >@yourhandle · yoursite.dev</text>
+    </g>
+
+    <g data-if="photo">
+      <rect x="864" y="48" width="264" height="264" rx="26" data-brand-fill="surface" fill="#0F172A" data-brand-stroke="accent" stroke="#38BDF8" stroke-width="2" stroke-opacity="0.55" />
+      <image
+        x="872"
+        y="56"
+        width="248"
+        height="248"
+        data-asset-slot="photo"
+        data-fit="cover"
+        data-radius="20"
+      />
+    </g>
+
+    <g data-if="!photo">
+      <g data-if="logoLight">
+        <image
+          x="968"
+          y="42"
+          width="160"
+          height="48"
+          data-brand-asset="logoLight"
+          data-fit="contain"
+        />
+      </g>
+    </g>
+  </g>
+</svg>
